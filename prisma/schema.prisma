@@ -1,0 +1,1777 @@
+// Hawaa (حواء) — database schema.
+// Conventions:
+//  * Money is stored as integer halalas (1 SAR = 100) — never floats.
+//  * Primary keys are random UUIDs (no guessable sequential ids in URLs).
+//  * Prices, totals and statuses are only ever written by the server.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Users & auth ─────────────────────────
+
+enum UserRole {
+  CUSTOMER
+  EXPERT
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  /// E.164, e.g. +966512345678
+  phone          String     @unique
+  firstName      String?
+  lastName       String?
+  cityId         String?
+  role           UserRole   @default(CUSTOMER)
+  status         UserStatus @default(ACTIVE)
+  /// Halalas. Customers: refunds/credit. Experts: earnings available to withdraw.
+  walletBalance  Int        @default(0)
+  loyaltyPoints  Int        @default(0)
+  /// Deleted by its owner: personal data wiped, phone released; bookings/payments kept for the financial record.
+  deletedAt      DateTime?
+  /// Versions of the terms / privacy policy she agreed to (at sign-in, or when a new version was published).
+  /// Her invite code (ترشيح) — created the first time she opens «ادعي صديقاتك».
+  referralCode   String?    @unique
+  termsVersion   Int?
+  privacyVersion Int?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  city              City?              @relation(fields: [cityId], references: [id])
+  expert            ExpertProfile?
+  sessions          Session[]
+  bookings          Booking[]          @relation("CustomerBookings")
+  reviews           Review[]
+  joinRequests      JoinRequest[]
+  complaints        Complaint[]
+  walletTxns        WalletTxn[]
+  redemptions       CouponRedemption[]
+  pointsTxns        PointsTxn[]
+  files             StoredFile[]
+  notifications     Notification[]
+  pushTokens        PushToken[]
+  refunds           Refund[]           @relation("CustomerRefunds")
+  referralsMade     Referral[]         @relation("ReferralsMade")
+  referralsReceived Referral[]         @relation("ReferralsReceived")
+  slotHolds         SlotHold[]
+  assistantUsage    AssistantUsage[]
+
+  @@index([role, status])
+}
+
+model OtpChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  phone      String
+  /// HMAC-SHA256(OTP_HMAC_SECRET, id:code) — the code itself is never stored.
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ip         String?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+enum SubjectKind {
+  USER
+  ADMIN
+}
+
+/// One login on one device. Access tokens carry its id (sid) and are rejected once it is revoked.
+model Session {
+  id           String      @id @default(uuid()) @db.Uuid
+  kind         SubjectKind
+  userId       String?     @db.Uuid
+  adminId      String?     @db.Uuid
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  revokeReason String?
+  userAgent    String?
+  ip           String?
+  createdAt    DateTime    @default(now())
+  lastUsedAt   DateTime    @default(now())
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  admin         AdminUser?     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@index([adminId])
+}
+
+/// Rotating refresh tokens. Each one is single-use; presenting a used one revokes the whole session (theft detection).
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  sessionId String    @db.Uuid
+  /// HMAC-SHA256(REFRESH_TOKEN_PEPPER, token)
+  tokenHash String    @unique
+  usedAt    DateTime?
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+// ───────────────────────── Admin ─────────────────────────
+
+/// Mirrors hawaa-admin lib/admins.ts › Section.
+enum AdminPermission {
+  CITIES
+  EXPERTS
+  BOOKINGS
+  CUSTOMERS
+  FINANCE
+  CONTENT
+  SETTINGS
+  ADMINS
+  JOIN_REQUESTS
+  PHOTOS
+  PENALTIES
+  COMPLAINTS
+  REVIEWS
+  LOYALTY
+  WITHDRAWALS
+  REFUNDS
+  CATALOG
+  COMMISSION
+  COUPONS
+  NOTIFICATIONS
+  POLICIES
+  AUDIT_LOG
+  /// Download data as CSV/Excel (customers, experts, bookings, finance…). Off for every role but owner by default.
+  EXPORT_DATA
+  /// Full phone numbers in admin responses; without it they come masked (05•••••123).
+  VIEW_PHONES
+  /// API keys of the payment gateway, Taqnyat (SMS) and AI — on top of SETTINGS.
+  INTEGRATIONS
+  /// «تم السداد» on expert dues + revealing her full IBAN / STC Pay number — on top of WITHDRAWALS.
+  SETTLE_DUES
+  /// Cancelling a booking or one of its services — on top of BOOKINGS.
+  CANCEL_BOOKINGS
+  /// Suspending / reactivating an expert, blocking / unblocking a customer.
+  BLOCK_ACCOUNTS
+  /// Granting / revoking an expert's commission exemption — on top of EXPERTS.
+  COMMISSION_EXEMPT
+  /// Manually adding / deducting a customer's points — on top of LOYALTY.
+  ADJUST_POINTS
+  /// Turning SMS on / off for automatic notifications (costs Taqnyat balance) — on top of NOTIFICATIONS.
+  SEND_SMS
+  /// Money figures on the home dashboard (value, commission, dues).
+  FINANCE_HOME
+  /// Replying to complaints and changing their status / resolution — on top of COMPLAINTS.
+  REPLY_COMPLAINTS
+  /// Deleting records (districts, services, banners, coupons, notes, roles…).
+  DELETE_DATA
+}
+
+model AdminRole {
+  id          String            @id // "owner", "ops", ...
+  label       String
+  permissions AdminPermission[]
+  /// System roles (owner) can't be edited or deleted.
+  locked      Boolean           @default(false)
+  users       AdminUser[]
+}
+
+enum AdminStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model AdminUser {
+  id           String      @id @default(uuid()) @db.Uuid
+  email        String      @unique
+  /// Saudi mobile (5xxxxxxxx) — receives the «نسيت كلمة المرور» SMS code. Optional; no phone = recovery only via the CLI.
+  phone        String?     @unique
+  name         String
+  /// argon2id
+  passwordHash String
+  roleId       String
+  status       AdminStatus @default(ACTIVE)
+  failedLogins Int         @default(0)
+  lockedUntil  DateTime?
+  /// TOTP secret (base32), encrypted with DATA_ENCRYPTION_KEY. Active once mfaEnabledAt is set.
+  mfaSecret    String?
+  mfaEnabledAt DateTime?
+  /// Last accepted TOTP time-step — a code can't be used twice.
+  mfaLastStep  Int?
+  lastLoginAt  DateTime?
+  createdAt    DateTime    @default(now())
+
+  role               AdminRole              @relation(fields: [roleId], references: [id])
+  sessions           Session[]
+  auditLogs          AuditLog[]
+  campaigns          NotificationCampaign[]
+  assignedComplaints Complaint[]            @relation("ComplaintAssignee")
+  policies           PolicyDocument[]
+  passwordResets     AdminPasswordReset[]
+  alertReads         AdminAlertRead[]
+}
+
+/// «نسيت كلمة المرور» — a 6-digit SMS code bound to a ticket held by the browser that asked for it.
+/// Only keyed hashes are stored; 10 min, max 5 tries, single use, a newer request cancels older ones.
+model AdminPasswordReset {
+  id        String    @id @default(uuid()) @db.Uuid
+  adminId   String    @db.Uuid
+  /// HMAC of the opaque ticket (kept in an httpOnly cookie on the dashboard).
+  tokenHash String    @unique
+  /// HMAC of id + code.
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  ip        String?
+  createdAt DateTime  @default(now())
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  adminId    String?  @db.Uuid
+  action     String
+  area       String
+  targetType String?
+  targetId   String?
+  meta       Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  admin AdminUser? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([area, createdAt])
+}
+
+/// Single row (id = 1). Mirrors hawaa-admin lib/settings.ts.
+model PlatformSettings {
+  id                       Int     @id @default(1)
+  depositPct               Int     @default(10)
+  commissionPct            Int     @default(10)
+  minBookingHalalas        Int     @default(10000)
+  maxAdvanceDays           Int     @default(60)
+  minLeadHours             Int     @default(3)
+  freeCancelHours          Int     @default(24)
+  /// "no-refund" | "half-refund"
+  lateCancel               String  @default("no-refund")
+  minWithdrawalHalalas     Int     @default(10000)
+  withdrawalFeeHalalas     Int     @default(0)
+  maxCompanions            Int     @default(5)
+  supportWhatsapp          String  @default("")
+  acceptExpertApplications Boolean @default(true)
+  maintenanceMode          Boolean @default(false)
+  /// Minutes an expert has to accept a paid booking; then it's declined automatically with a full refund (never later than 1h before the appointment).
+  acceptWindowMinutes      Int     @default(30)
+  /// A service the expert set off for («في الطريق») but never closed is completed by the system this many hours after it ends
+  /// (opens the review, pays her share). Services she never set off for stay «متأخرة» for an admin to decide.
+  autoCompleteHours        Int     @default(12)
+
+  // ── Expert cancellations (سياسة الإلغاء) ──
+  /// A service cancelled because of the expert (declined and not re-assigned / never accepted) is always refunded in
+  /// full. "full-refund-credit" also gives the customer expertCancelCreditHalalas in her wallet.
+  expertCancel              String  @default("full-refund")
+  expertCancelCreditHalalas Int     @default(5000)
+  /// The expert gets an automatic warning once her declines + unanswered bookings in 30 days reach this.
+  expertWarnAfter           Int     @default(2)
+
+  // ── Platform & support (بيانات المنصة والدعم) — public through GET /app-config ──
+  platformName              String  @default("حواء")
+  supportHours              String  @default("9 ص – 11 م")
+  /// Latest app version; older apps are asked to update.
+  appVersion                String  @default("1.0.0")
+  paymentMadaEnabled        Boolean @default(true)
+  paymentApplePayEnabled    Boolean @default(true)
+  paymentStcPayEnabled      Boolean @default(false)
+  /// Visa / Mastercard (HyperPay card entity).
+  paymentCardEnabled        Boolean @default(true)
+
+  // ── بوابة الدفع: HyperPay (COPYandPAY) — set by the platform owner from the dashboard ──
+  /// "test" (eu-test.oppwa.com, testMode=EXTERNAL) | "live" (eu-prod.oppwa.com).
+  hyperpayMode           String  @default("test")
+  /// Access token (Bearer), AES-256-GCM encrypted. Never returned by any endpoint.
+  hyperpayTokenEnc       String?
+  hyperpayTokenLast4     String?
+  /// Entity ids (32 hex) — HyperPay issues one per brand group in KSA: Visa/Mastercard, mada, Apple Pay.
+  hyperpayEntityCard     String?
+  hyperpayEntityMada     String?
+  hyperpayEntityApplePay String?
+  /// Webhook secret (64 hex, AES-256-GCM key for HyperPay's notifications), encrypted. Never returned.
+  hyperpayWebhookKeyEnc  String?
+
+  // ── Refunds (الاسترداد) ──
+  /// "NONE" = automatic | "ALWAYS" = every refund waits for staff | "ABOVE" = only above refundApprovalAboveHalalas.
+  refundApproval             String  @default("NONE")
+  refundApprovalAboveHalalas Int     @default(0)
+  /// Destinations staff may choose; the default is used for automatic refunds.
+  refundToWalletEnabled      Boolean @default(true)
+  refundToCardEnabled        Boolean @default(true)
+  /// "WALLET" | "ORIGINAL_PAYMENT"
+  refundDefaultDestination   String  @default("WALLET")
+
+  // ── Expert payouts (صرف المستحقات) — on request (minWithdrawal/withdrawalFee above) and/or on a schedule ──
+  payoutOnRequestEnabled    Boolean @default(true)
+  payoutScheduledEnabled    Boolean @default(false)
+  /// "WEEKLY" | "MONTHLY"
+  payoutSchedule            String  @default("WEEKLY")
+  /// WEEKLY: weekday 0 = Sunday … 6; MONTHLY: day of month 1–28 (Riyadh).
+  payoutScheduleDay         Int     @default(0)
+  payoutScheduledMinHalalas Int     @default(10000)
+  payoutScheduledFeeHalalas Int     @default(0)
+  /// تصفية المستحقات: weekdays (0 = Sunday … 6, Riyadh) the company pays experts what it owes them, by hand.
+  /// Experts don't withdraw; the old payout* / withdrawal* fields above are no longer used.
+  settlementWeekdays        Int[]   @default([0])
+
+  // ── Loyalty points (النقاط والمكافآت) ──
+  /// How points are EARNED is defined by the admin as EarnRule rows; these are the redeem-side rules.
+  loyaltyEnabled       Boolean  @default(true)
+  /// `pointsRedeemPoints` points are worth `pointsRedeemHalalas` off a booking.
+  pointsRedeemPoints   Int      @default(100)
+  pointsRedeemHalalas  Int      @default(1000)
+  /// Balance needed before points can be used.
+  pointsMinRedeem      Int      @default(200)
+  /// Max share of a booking (after coupon) payable with points.
+  pointsMaxDiscountPct Int      @default(50)
+  pointsValidityMonths Int      @default(12)
+
+  // ── رسائل التحقق (SMS) — Authentica (authentica.sa), set by the platform owner from the dashboard ──
+  /// Authentica API key, AES-256-GCM encrypted (common/crypto). Never returned by any endpoint.
+  smsApiKeyEnc   String?
+  /// Last 4 characters, so the dashboard can show which key is in use.
+  smsApiKeyLast4 String?
+  /// Optional Authentica message template; null = the application's default template.
+  smsTemplateId  Int?
+  /// Digits in sign-in codes — for Authentica it must match the Authentica portal; the app shows this many boxes.
+  smsCodeLength  Int     @default(4)
+  /// Active provider: "authentica" (makes + checks the code) | "taqnyat" (only delivers a code this server makes).
+  smsProvider    String  @default("authentica")
+
+  // Taqnyat (taqnyat.sa) — Bearer token, AES-256-GCM encrypted like the Authentica key. Never returned by any endpoint.
+  taqnyatApiKeyEnc    String?
+  taqnyatApiKeyLast4  String?
+  /// Sender name approved on the Taqnyat account (case sensitive).
+  taqnyatSender       String?
+  /// Optional approved Taqnyat template with a {{code}} variable; null = plain text message.
+  taqnyatTemplateName String?
+
+  // ── مساعدة حواء الذكية (AI) — provider, model and limits set by the platform owner from the dashboard ──
+  /// The assistant answers with AI only when on AND the chosen provider has a key; otherwise the app keeps its simple suggestions.
+  aiEnabled      Boolean @default(false)
+  /// "anthropic" | "openai" | "gemini" — its key lives in AiProviderKey.
+  aiProvider     String?
+  /// The provider's model id, picked from its model list in the dashboard.
+  aiModel        String?
+  /// Messages one customer may send per day (Riyadh time).
+  aiDailyLimit   Int     @default(30)
+
+  updatedAt            DateTime @updatedAt
+}
+
+/// API keys of the AI providers (one row per provider, so switching keeps the others). Never returned by any endpoint.
+model AiProviderKey {
+  /// "anthropic" | "openai" | "gemini"
+  provider  String   @id
+  /// AES-256-GCM encrypted (common/crypto).
+  keyEnc    String
+  keyLast4  String
+  updatedAt DateTime @updatedAt
+}
+
+/// Messages a customer sent to the AI assistant per day (Riyadh date) — the daily limit and the dashboard usage figure.
+model AssistantUsage {
+  userId       String @db.Uuid
+  /// YYYY-MM-DD, Riyadh time.
+  day          String
+  messages     Int    @default(0)
+  inputTokens  Int    @default(0)
+  outputTokens Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+}
+
+/// مساعدة حواء's editable setup (persona, style, knowledge, FAQ, forbidden topics, tool switches) — see
+/// src/assistant/assistant.config.ts. Append-only: the newest row is live; «استرجاع» copies an old one as a new row.
+model AiConfigVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  config    Json
+  /// What changed («تعديل الأسلوب»، «استرجاع نسخة ٣»…).
+  note      String?
+  adminId   String?  @db.Uuid
+  adminName String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Events the platform can reward. The admin chooses which ones earn points, how many, and under what conditions.
+enum EarnTrigger {
+  /// Account created.
+  SIGNUP
+  /// First name saved for the first time.
+  PROFILE_COMPLETED
+  /// Each service the expert confirms as delivered.
+  BOOKING_COMPLETED
+  /// Her first delivered service (matching the rule's filters) — once per customer.
+  FIRST_BOOKING
+  /// Her N-th delivered service — once per customer.
+  BOOKING_MILESTONE
+  /// A review of a delivered service.
+  REVIEW
+  /// `periodCount` delivered services within a calendar week / month / year (`periodUnit`) — once per period.
+  BOOKING_COUNT_PERIOD
+  /// A friend she invited to the app qualified (signed up with her code / completed a first service, per conditions).
+  REFERRAL_APP
+  /// A friend she recommended an expert to booked that expert through her link (per conditions).
+  REFERRAL_EXPERT
+}
+
+enum EarnMode {
+  /// `points` each time.
+  FIXED
+  /// `points` for every `perRiyals` SAR paid for the service (after discounts). BOOKING_COMPLETED only.
+  PER_AMOUNT
+}
+
+/// طريقة كسب نقاط — created and tuned by the admin (النقاط والمكافآت). Soft-deleted so the log keeps its name.
+model EarnRule {
+  id               String      @id @default(uuid()) @db.Uuid
+  name             String
+  trigger          EarnTrigger
+  mode             EarnMode    @default(FIXED)
+  points           Int
+  perRiyals        Int?
+  /// Filters (booking triggers + REVIEW): only services of this category / city / at least this amount.
+  categoryId       String?
+  cityId           String?
+  minAmountHalalas Int?
+  /// BOOKING_MILESTONE: the number of delivered services that unlocks it.
+  milestone        Int?
+  /// BOOKING_COUNT_PERIOD: "WEEK" | "MONTH" | "YEAR" and how many delivered services in it.
+  periodUnit       String?
+  periodCount      Int?
+  /// REFERRAL_*: points for the invited friend (the inviter gets `points`).
+  refereePoints    Int?
+  /// Conditions library (مكتبة الشروط) — see src/loyalty/conditions.ts. All must hold.
+  conditions       Json        @default("{}")
+  startsAt         DateTime?
+  endsAt           DateTime?
+  enabled          Boolean     @default(true)
+  deletedAt        DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  txns PointsTxn[]
+
+  @@index([trigger, enabled])
+}
+
+enum PointsKind {
+  /// Points from an admin-defined EarnRule (refId = "<ruleId>:<event id>").
+  REWARD
+  /// Legacy (before EarnRule): completed service (refId = booking item id).
+  BOOKING
+  /// Legacy: sign-up reward (refId = user id).
+  WELCOME
+  /// Legacy: review reward (refId = booking item id).
+  REVIEW
+  /// Spent on a booking (refId = booking id).
+  REDEEM
+  /// Given back when a booking that used points is cancelled before anything was delivered (refId = booking id).
+  REDEEM_REFUND
+  /// Unused points of a lot that passed its expiry (refId = the lot's id).
+  EXPIRED
+  /// Manual change by an admin (audit-logged).
+  ADJUSTMENT
+}
+
+/// Append-only points ledger; User.loyaltyPoints is the running total, changed in the same transaction.
+/// Positive rows are "lots": `remaining` is what is still unspent (spent soonest-expiring first) until `expiresAt`.
+/// Invariant: User.loyaltyPoints = SUM(remaining) of her lots.
+model PointsTxn {
+  id           String     @id @default(uuid()) @db.Uuid
+  userId       String     @db.Uuid
+  kind         PointsKind
+  /// Signed: + earned, − spent/expired.
+  points       Int
+  balanceAfter Int
+  remaining    Int        @default(0)
+  expiresAt    DateTime?
+  bookingId    String?    @db.Uuid
+  refId        String?
+  note         String?
+  adminId      String?    @db.Uuid
+  /// The earning method that granted it (REWARD rows).
+  ruleId       String?    @db.Uuid
+  createdAt    DateTime   @default(now())
+
+  user    User      @relation(fields: [userId], references: [id])
+  booking Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  rule    EarnRule? @relation(fields: [ruleId], references: [id])
+
+  /// Each event is recorded once (no double rewards / double refunds).
+  @@unique([kind, refId])
+  @@index([userId, createdAt])
+  @@index([ruleId, createdAt])
+  @@index([kind, createdAt])
+  @@index([expiresAt, remaining])
+}
+
+// ───────────────────────── Catalog ─────────────────────────
+
+enum CityStatus {
+  ACTIVE
+  LAUNCHING
+}
+
+/// المنطقة الإدارية (e.g. المنطقة الشرقية) — groups cities.
+model Region {
+  id        String  @id // slug, e.g. "eastern"
+  nameAr    String  @unique
+  sortOrder Int     @default(0)
+  enabled   Boolean @default(true)
+
+  cities City[]
+}
+
+/// Service area = the enabled cities (by name). Any district inside a served city is accepted.
+model City {
+  id        String     @id // slug, e.g. "khobar"
+  regionId  String
+  nameAr    String
+  /// Other names the phone's reverse-geocoding may return for this city (English, alternate spellings), used to
+  /// recognise her GPS location — e.g. ["Al Khobar", "Khobar"].
+  aliases   String[]   @default([])
+  status    CityStatus @default(ACTIVE)
+  enabled   Boolean    @default(true)
+  sortOrder Int        @default(0)
+
+  region    Region          @relation(fields: [regionId], references: [id])
+  districts District[]
+  users     User[]
+  experts   ExpertProfile[]
+  bookings  Booking[]
+}
+
+/// الأحياء of a city (names). Suggestions/picker for the address; a district not listed is still accepted in the city.
+model District {
+  id        String   @id @default(uuid()) @db.Uuid
+  cityId    String
+  nameAr    String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  city City @relation(fields: [cityId], references: [id], onDelete: Cascade)
+
+  @@unique([cityId, nameAr])
+}
+
+model Category {
+  id              String   @id // "makeup", "hair", ...
+  nameAr          String
+  sortOrder       Int      @default(0)
+  active          Boolean  @default(true)
+  /// Shown in the booking flow, e.g. "عدد المرافقات للمكياج".
+  companionsLabel String?
+  /// Short admin-facing note, e.g. "يُحجز منفردًا أو كإضافة مع المكياج".
+  description     String?
+  /// Home-screen tile photo (a public BANNER-kind StoredFile uploaded from the dashboard).
+  imageFileId     String?  @db.Uuid
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  /// عنوان أصناف القسم، مثلاً "طول الشعر" — shown above the variants when pricing and booking.
+  variantsTitle   String?
+
+  services ExpertService[]
+  types    CategoryType[]
+  catalog  CatalogService[]
+  variants CategoryVariant[]
+}
+
+/// صنف داخل القسم (مثلاً شعر › قصير / متوسط / طويل) — defined by admins. When a category has active variants, every
+/// expert service in it is priced per variant (ServiceOption.variantId; she may set one price for all) and the
+/// customer picks one when booking. Switched off → hidden from experts and customers (prices are kept).
+model CategoryVariant {
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String
+  name       String
+  sortOrder  Int      @default(0)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  category Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  options  ServiceOption[]
+
+  @@unique([categoryId, name])
+  @@index([categoryId, sortOrder])
+}
+
+/// تصنيف داخل القسم (مثلاً مكياج › سهرة / عروس) — defined by admins: an optional group of the category's catalog
+/// services (customers filter experts by it). Switched off → its services are hidden.
+model CategoryType {
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String
+  name       String
+  sortOrder  Int      @default(0)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  category Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  services ExpertService[]
+  catalog  CatalogService[]
+
+  @@unique([categoryId, name])
+  @@index([categoryId, sortOrder])
+}
+
+/// خدمة يعرّفها الأدمن — directly under a category, or under one of its types. Experts can only offer these: they
+/// pick one and set their own price and duration (the name is the catalog's). A category without catalog services
+/// takes no expert services.
+model CatalogService {
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String
+  /// The تصنيف it belongs to (same category); null = directly under the category.
+  typeId     String?  @db.Uuid
+  name       String
+  sortOrder  Int      @default(0)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  category Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  type     CategoryType?   @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  offers   ExpertService[]
+
+  @@unique([categoryId, name])
+  @@index([categoryId, sortOrder])
+}
+
+// ───────────────────────── Experts ─────────────────────────
+
+enum ExpertStatus {
+  ACTIVE
+  UNAVAILABLE
+  SUSPENDED
+}
+
+model ExpertProfile {
+  userId          String       @id @db.Uuid
+  displayName     String
+  bio             String?
+  experience      String?
+  status          ExpertStatus @default(ACTIVE)
+  serviceCityId   String?
+  avatarFileId    String?      @db.Uuid
+  socialUrl       String?
+  ratingSum       Int          @default(0)
+  ratingCount     Int          @default(0)
+  completedCount  Int          @default(0)
+  warnings        Int          @default(0)
+  payoutBankName  String?
+  /// AES-256-GCM ciphertext (iv.tag.data, base64). Never returned in full by the API.
+  payoutIbanEnc   String?
+  payoutIbanLast4 String?
+  /// How she receives her dues: "BANK" (payoutBankName + IBAN) | "STC_PAY" (payoutPhone).
+  payoutMethod    String       @default("BANK")
+  /// STC Pay mobile number ("05xxxxxxxx").
+  payoutPhone     String?
+  /// عقوبة إيقاف استقبال الطلبات: customers can't see or book her until then (her existing bookings stay).
+  /// Kept = the latest end of her active BOOKING_PAUSE penalties.
+  bookingsPausedUntil DateTime?
+  /// دين عمولة: a deposit booking's commission was more than her share of the deposit (she collected the rest in
+  /// cash). Taken from her next earnings before anything else.
+  commissionDebtHalalas Int @default(0)
+  createdAt       DateTime     @default(now())
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serviceCity  City?           @relation(fields: [serviceCityId], references: [id])
+  services     ExpertService[]
+  availability Availability[]
+  timeOff      ExpertTimeOff[]
+  bookingItems BookingItem[]
+  slotLocks    SlotLock[]
+  slotHolds    SlotHold[]
+  reviews      Review[]
+  withdrawals  Withdrawal[]
+  settlements  Settlement[]
+  adminNotes   ExpertNote[]
+  penalties    ExpertPenalty[]
+  declines     ExpertDecline[]
+  exemptions   ExpertExemption[]
+
+  @@index([status, serviceCityId])
+}
+
+enum PenaltyKind {
+  /// حظر من المنصة — the profile is SUSPENDED (she's signed out).
+  BAN
+  /// إيقاف استقبال الطلبات لعدد أيام.
+  BOOKING_PAUSE
+  /// خصم مادي — collected from her next earnings until paid.
+  FINE
+}
+
+enum FineMethod {
+  /// Everything she earns goes to the fine until it's paid (starting with her next booking).
+  NEXT_BOOKING
+  /// finePercent % of each booking's earning until paid.
+  PERCENT
+  /// A fixed amount (fineFixedHalalas) of each booking's earning until paid.
+  FIXED
+}
+
+enum PenaltyStatus {
+  ACTIVE
+  /// Fine fully collected / pause ended on its own.
+  SETTLED
+  /// Lifted early by an admin.
+  LIFTED
+}
+
+/// عقوبات الخبيرة (admin-only record; she is told when one is applied).
+model ExpertPenalty {
+  id                String        @id @default(uuid()) @db.Uuid
+  expertId          String        @db.Uuid
+  kind              PenaltyKind
+  status            PenaltyStatus @default(ACTIVE)
+  reason            String
+  /// The booking service it's about (e.g. the one she declined).
+  itemId            String?       @db.Uuid
+  /// BOOKING_PAUSE
+  pauseDays         Int?
+  pausedUntil       DateTime?
+  /// FINE
+  amountHalalas     Int           @default(0)
+  collectedHalalas  Int           @default(0)
+  fineMethod        FineMethod?
+  finePercent       Int?
+  fineFixedHalalas  Int?
+  adminId           String?       @db.Uuid
+  createdAt         DateTime      @default(now())
+  endedAt           DateTime?
+  liftedById        String?       @db.Uuid
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+
+  @@index([expertId, kind, status])
+}
+
+/// اعتذار خبيرة عن خدمة. The service stays ACTIVE (the customer isn't told) until an admin re-assigns it to
+/// another expert or cancels it; if nobody does by its start time, the system cancels it with a full refund.
+model ExpertDecline {
+  id           String    @id @default(uuid()) @db.Uuid
+  itemId       String    @db.Uuid
+  bookingId    String    @db.Uuid
+  expertId     String    @db.Uuid
+  reason       String
+  createdAt    DateTime  @default(now())
+  /// "reassigned" | "cancelled" | "expired"
+  resolution   String?
+  resolvedAt   DateTime?
+  resolvedById String?   @db.Uuid
+  newExpertId  String?   @db.Uuid
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+  item   BookingItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@index([resolvedAt, createdAt])
+}
+
+enum ExpertNoteKind {
+  /// Also counted in ExpertProfile.warnings.
+  WARNING
+  NOTE
+}
+
+/// Admin-only notes and warnings on an expert (الإنذارات والملاحظات). Never shown to the expert.
+model ExpertNote {
+  id        String         @id @default(uuid()) @db.Uuid
+  expertId  String         @db.Uuid
+  kind      ExpertNoteKind
+  text      String
+  adminId   String?        @db.Uuid
+  createdAt DateTime       @default(now())
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+
+  @@index([expertId, createdAt])
+}
+
+model ExpertService {
+  id              String    @id @default(uuid()) @db.Uuid
+  expertId        String    @db.Uuid
+  /// Admin-defined category (she picks it from a list; may move the service to another category).
+  categoryId      String
+  /// The admin-defined service she offers (required; older services without one are hidden until she picks it).
+  catalogServiceId String?  @db.Uuid
+  /// Copied from the catalog service (kept in step when an admin moves it to another تصنيف).
+  typeId          String?   @db.Uuid
+  /// Copied from the catalog service's name (renamed with it; older services keep their old name).
+  name            String
+  durationMinutes Int
+  priceHalalas    Int
+  /// Optional sale price; must be lower than priceHalalas.
+  discountHalalas Int?
+  /// "يبدأ من" — final price depends on the picked option.
+  priceFrom       Boolean   @default(false)
+  optionsTitle    String?
+  active          Boolean   @default(true)
+  deletedAt       DateTime?
+  /// Hidden by an admin (policy). Customers can't see or book it and the expert can't switch it back on.
+  blockedAt       DateTime?
+  blockReason     String?
+  blockedById     String?   @db.Uuid
+  createdAt       DateTime  @default(now())
+
+  expert   ExpertProfile   @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+  category Category        @relation(fields: [categoryId], references: [id])
+  type     CategoryType?   @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  catalogService CatalogService? @relation(fields: [catalogServiceId], references: [id], onDelete: SetNull)
+  options  ServiceOption[]
+  photos   ServicePhoto[]
+
+  @@index([expertId, categoryId])
+  @@index([typeId])
+  @@index([catalogServiceId])
+}
+
+model ServiceOption {
+  id           String  @id @default(uuid()) @db.Uuid
+  serviceId    String  @db.Uuid
+  label        String
+  description  String?
+  priceHalalas Int
+  sortOrder    Int     @default(0)
+  /// The category's صنف this price is for (label copied from its name); null = a free-form option.
+  variantId    String? @db.Uuid
+
+  service ExpertService    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  variant CategoryVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+
+  @@index([variantId])
+}
+
+enum PhotoStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ServicePhoto {
+  id           String      @id @default(uuid()) @db.Uuid
+  serviceId    String      @db.Uuid
+  fileId       String      @db.Uuid
+  sortOrder    Int         @default(0)
+  /// Work photos are shown to customers only after an admin approves them.
+  status       PhotoStatus @default(PENDING)
+  rejectReason String?
+  reviewedAt   DateTime?
+  reviewedById String?     @db.Uuid
+  createdAt    DateTime    @default(now())
+
+  service ExpertService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  file    StoredFile    @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+/// Weekly template: weekday (0 = Sunday) × hourly start time "HH:mm" (Asia/Riyadh).
+model Availability {
+  expertId String @db.Uuid
+  weekday  Int
+  slot     String
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+
+  @@id([expertId, weekday, slot])
+}
+
+/// إجازة / استثناء من مواعيد العمل: no new bookings on `date` (Riyadh) — the whole day, or the hours
+/// [fromSlot, toSlot). Existing bookings are kept.
+model ExpertTimeOff {
+  id        String   @id @default(uuid()) @db.Uuid
+  expertId  String   @db.Uuid
+  /// "YYYY-MM-DD", Riyadh.
+  date      String
+  /// "HH:00"; both null = the whole day. toSlot is exclusive ("23:00" = until the end of the day).
+  fromSlot  String?
+  toSlot    String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+
+  @@index([expertId, date])
+}
+
+// ───────────────────────── Bookings & payments ─────────────────────────
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  UPCOMING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Booking {
+  id                 String        @id @default(uuid()) @db.Uuid
+  /// Human number shown as "HW-2058".
+  number             Int           @unique @default(autoincrement())
+  customerId         String        @db.Uuid
+  status             BookingStatus @default(PENDING_PAYMENT)
+  cityId             String
+  addressArea        String
+  addressStreet      String
+  latitude           Float?
+  longitude          Float?
+  subtotalHalalas    Int
+  /// Coupon discount only. Points are separate: total = subtotal − discount − pointsHalalas.
+  /// Discounts come off the DEPOSIT only (the platform bears them) — the expert is paid on the full price.
+  discountHalalas    Int           @default(0)
+  /// Loyalty points spent on this booking and the SAR value (halalas) they took off.
+  pointsRedeemed     Int           @default(0)
+  pointsHalalas      Int           @default(0)
+  totalHalalas       Int
+  /// What the customer pays online = depositBaseHalalas − discount − points.
+  depositHalalas     Int
+  /// The deposit before discounts (depositPct of the subtotal) — the expert's share is computed from it.
+  depositBaseHalalas Int           @default(0)
+  commissionPct      Int
+  /// Expert referral link this booking came from (ترشيح خبيرة).
+  referralId         String?       @db.Uuid
+  couponId           String?       @db.Uuid
+  /// Client-supplied Idempotency-Key — retries of the same request return the same booking.
+  idempotencyKey     String
+  cancelledAt        DateTime?
+  cancelledBy        String?
+  cancelReason       String?
+  refundHalalas      Int           @default(0)
+  /// Unpaid bookings are released at this time: the earliest 10-minute slot hold of its services (plus a short
+  /// grace for the payment page). Null on old rows → createdAt + 15 min.
+  payBy              DateTime?
+  /// She chose to pay the whole amount online (depositBaseHalalas = subtotal; nothing is collected at the visit).
+  /// false = deposit only (depositPct), the rest paid to the expert at the visit.
+  payFull            Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  customer   User              @relation("CustomerBookings", fields: [customerId], references: [id])
+  city       City              @relation(fields: [cityId], references: [id])
+  coupon     Coupon?           @relation(fields: [couponId], references: [id])
+  items      BookingItem[]
+  payments   Payment[]
+  redemption CouponRedemption?
+  complaints Complaint[]
+  pointsTxns PointsTxn[]
+  refunds    Refund[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+enum ItemStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model BookingItem {
+  id               String     @id @default(uuid()) @db.Uuid
+  bookingId        String     @db.Uuid
+  expertId         String     @db.Uuid
+  serviceId        String     @db.Uuid
+  optionId         String?    @db.Uuid
+  /// Snapshots — later edits to the service don't change past bookings.
+  serviceName      String
+  optionLabel      String?
+  categoryId       String
+  durationMinutes  Int
+  priceHalalas     Int
+  companions       Int        @default(0)
+  startsAt         DateTime
+  /// The platform commission for THIS service, fixed at booking time: 0 while she is exempt (exemptionId), else the
+  /// platform rate. Null on older rows → Booking.commissionPct.
+  commissionPct    Int?
+  /// The commission exemption that covered it (counts toward an "first N orders" exemption unless cancelled).
+  exemptionId      String?    @db.Uuid
+  /// What reached her balance for it on completion: her share of what was paid online − commission (may be negative
+  /// → commission debt).
+  earningHalalas   Int?
+  status           ItemStatus @default(ACTIVE)
+  /// Expert's steps on an active service: accepted the booking → on her way to the customer → completed.
+  /// Reset when the time changes (the new time must be accepted again).
+  acceptedAt       DateTime?
+  departedAt       DateTime?
+  /// Expected arrival shown to the customer ("تصل خلال ٤٥ دقيقة"): set when the expert finishes her previous service
+  /// or marks herself on the way. Never earlier than the appointment. Reset when the time changes.
+  etaAt            DateTime?
+  completedAt      DateTime?
+  /// "expert" (she confirmed) | "admin" (confirmed on her behalf, e.g. an overdue booking).
+  completedBy      String?
+  /// Last time change (تغيير الموعد): the slot before it, when, by whom ("customer" | "admin"), how many times.
+  previousStartsAt DateTime?
+  rescheduledAt    DateTime?
+  rescheduledBy    String?
+  rescheduleCount  Int        @default(0)
+  /// Per-service cancellation (one expert of a multi-expert booking): "customer" | "expert" | "admin" | "system".
+  cancelledAt      DateTime?
+  cancelledBy      String?
+  cancelReason     String?
+  /// Share of the paid deposit returned to the customer's wallet for this service.
+  refundHalalas    Int        @default(0)
+  /// Set while the expert's decline waits for the admin (re-assign or cancel); cleared on re-assignment.
+  /// Her hours are already released; she no longer sees it as upcoming. See ExpertDecline.
+  declinedAt       DateTime?
+  /// When an admin re-assigned it to the current expert — her accept window starts here instead of the payment.
+  assignedAt       DateTime?
+
+  booking   Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  expert    ExpertProfile @relation(fields: [expertId], references: [userId])
+  slotLocks SlotLock[]
+  review    Review?
+  exemption ExpertExemption? @relation(fields: [exemptionId], references: [id], onDelete: SetNull)
+  declines  ExpertDecline[]
+
+  @@index([expertId, startsAt])
+}
+
+/// One row per occupied hour of an expert. The unique key makes double-booking impossible, even under concurrent requests.
+/// A time the customer picked but hasn't paid for yet — kept for her for 10 minutes (user rule, 2026-11-21), then
+/// free for others; she must pick again (the same time if it's still free). Turned into SlotLock rows when the
+/// booking is created. Exclusivity: every writer takes the per-expert advisory lock (PricingService.lockExperts).
+model SlotHold {
+  id         String     @id @default(uuid()) @db.Uuid
+  customerId String     @db.Uuid
+  expertId   String     @db.Uuid
+  serviceId  String     @db.Uuid
+  optionId   String?    @db.Uuid
+  companions Int
+  startsAt   DateTime
+  /// Service hours.
+  hours      DateTime[]
+  /// Travel hours right after the service.
+  travel     DateTime[]
+  expiresAt  DateTime
+  createdAt  DateTime   @default(now())
+
+  customer User          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  expert   ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+
+  @@index([expertId, expiresAt])
+  @@index([customerId, expiresAt])
+}
+
+model SlotLock {
+  expertId String   @db.Uuid
+  startsAt DateTime
+  itemId   String   @db.Uuid
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+  item   BookingItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([expertId, startsAt])
+  @@index([itemId])
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  bookingId     String        @db.Uuid
+  provider      String
+  /// Provider's payment id — set by the provider, unique.
+  providerRef   String?       @unique
+  amountHalalas Int
+  status        PaymentStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+  paidAt        DateTime?
+  /// HyperPay checkout for this attempt (expires at HyperPay after 30 min) and the entity it was made with.
+  checkoutId     String?   @unique
+  checkoutEntity String?
+  checkoutAt     DateTime?
+  /// Last status query to HyperPay (it allows only a couple per minute per checkout).
+  lastCheckedAt  DateTime?
+  /// Last HyperPay result code (diagnostics: why a payment failed).
+  resultCode     String?
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId])
+}
+
+/// Processed webhook deliveries — replays are ignored.
+model WebhookEvent {
+  id         String   @id // provider event id
+  provider   String
+  receivedAt DateTime @default(now())
+}
+
+// ───────────────────────── Offers ─────────────────────────
+
+enum DiscountKind {
+  PERCENT
+  FIXED
+}
+
+model Coupon {
+  id                 String       @id @default(uuid()) @db.Uuid
+  title              String
+  /// Upper-case.
+  code               String       @unique
+  kind               DiscountKind
+  /// Percent (1–100) or halalas.
+  value              Int
+  maxDiscountHalalas Int?
+  minTotalHalalas    Int?
+  categoryId         String?
+  cityId             String?
+  startsAt           DateTime?
+  endsAt             DateTime?
+  usageLimit         Int?
+  perCustomer        Int          @default(1)
+  usedCount          Int          @default(0)
+  newCustomersOnly   Boolean      @default(false)
+  enabled            Boolean      @default(true)
+  /// Saved but never published — cannot be redeemed until published.
+  draft              Boolean      @default(false)
+  /// Free-text term shown with the offer, e.g. "عند إضافة خدمة شعر مع المكياج".
+  condition          String?
+  createdAt          DateTime     @default(now())
+
+  bookings    Booking[]
+  redemptions CouponRedemption[]
+}
+
+model CouponRedemption {
+  id         String   @id @default(uuid()) @db.Uuid
+  couponId   String   @db.Uuid
+  customerId String   @db.Uuid
+  bookingId  String   @unique @db.Uuid
+  createdAt  DateTime @default(now())
+
+  coupon   Coupon  @relation(fields: [couponId], references: [id])
+  customer User    @relation(fields: [customerId], references: [id])
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, customerId])
+}
+
+enum BannerAudience {
+  CUSTOMER
+  EXPERT
+}
+
+model Banner {
+  id          String         @id @default(uuid()) @db.Uuid
+  audience    BannerAudience @default(CUSTOMER)
+  title       String
+  subtitle    String?
+  /// Button text, e.g. "تصفحي الآن".
+  ctaLabel    String?
+  /// Short highlight on the photo, e.g. "20%".
+  badge       String?
+  imageFileId String?        @db.Uuid
+  /// In-app deep link only (e.g. "hawaa://category/makeup") — never an arbitrary web URL.
+  link        String?
+  startsAt    DateTime?
+  endsAt      DateTime?
+  sortOrder   Int            @default(0)
+  active      Boolean        @default(true)
+  /// City slugs the banner is shown in; empty = every city.
+  cityIds     String[]       @default([])
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @default(now()) @updatedAt
+
+  stats BannerDailyStat[]
+}
+
+/// Views (slide shown) and clicks (slide tapped) per banner per Riyadh day, reported by the apps.
+model BannerDailyStat {
+  bannerId String   @db.Uuid
+  day      DateTime @db.Date
+  views    Int      @default(0)
+  clicks   Int      @default(0)
+
+  banner Banner @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+
+  @@id([bannerId, day])
+  @@index([day])
+}
+
+// ───────────────────────── Reviews, complaints, join ─────────────────────────
+
+model Review {
+  id         String   @id @default(uuid()) @db.Uuid
+  itemId     String   @unique @db.Uuid
+  customerId String   @db.Uuid
+  expertId   String   @db.Uuid
+  rating     Int
+  text       String?
+  hidden     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  item     BookingItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  customer User          @relation(fields: [customerId], references: [id])
+  expert   ExpertProfile @relation(fields: [expertId], references: [userId])
+
+  @@index([expertId, createdAt])
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model Complaint {
+  id              String          @id @default(uuid()) @db.Uuid
+  customerId      String          @db.Uuid
+  bookingId       String?         @db.Uuid
+  subject         String
+  status          ComplaintStatus @default(OPEN)
+  /// Staff member following it up.
+  assignedToId    String?         @db.Uuid
+  assignedAt      DateTime?
+  /// First admin reply — "time to first response".
+  firstResponseAt DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  customer   User               @relation(fields: [customerId], references: [id])
+  booking    Booking?           @relation(fields: [bookingId], references: [id])
+  assignedTo AdminUser?         @relation("ComplaintAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages   ComplaintMessage[]
+
+  @@index([status, createdAt])
+  @@index([assignedToId, status])
+}
+
+model ComplaintMessage {
+  id          String   @id @default(uuid()) @db.Uuid
+  complaintId String   @db.Uuid
+  /// "customer" | "admin"
+  fromKind    String
+  fromId      String   @db.Uuid
+  text        String
+  createdAt   DateTime @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+}
+
+enum JoinStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  /// Sent back to the applicant to fix only `changeFields`; resubmitting returns it to PENDING.
+  CHANGES_REQUESTED
+}
+
+model JoinRequest {
+  id                   String     @id @default(uuid()) @db.Uuid
+  userId               String     @db.Uuid
+  status               JoinStatus @default(PENDING)
+  /// = userId while PENDING, NULL afterwards → at most one pending request per user (DB-enforced).
+  pendingKey           String?    @unique
+  cityId               String
+  address              String
+  latitude             Float?
+  longitude            Float?
+  pageName             String
+  experience           String
+  categories           String[]
+  serviceCityId        String
+  socialUrl            String
+  socialUrl2           String?
+  logoFileId           String?    @db.Uuid
+  certificateFileId    String?    @db.Uuid
+  rejectReason         String?
+  /// Optional free-text note sent with a rejection (rejectReason is the mandatory reason).
+  rejectNote           String?
+  /// Field groups (JOIN_FIELDS) the admin asked to fix. Kept after resubmitting so the admin sees what changed.
+  changeFields         String[]   @default([])
+  changeNote           String?
+  changesRequestedAt   DateTime?
+  changesRequestedById String?    @db.Uuid
+  /// Times the applicant resubmitted after a change request.
+  revision             Int        @default(0)
+  resubmittedAt        DateTime?
+  decidedById          String?    @db.Uuid
+  decidedAt            DateTime?
+  createdAt            DateTime   @default(now())
+
+  user  User              @relation(fields: [userId], references: [id])
+  notes JoinRequestNote[]
+
+  @@index([status, createdAt])
+}
+
+/// Admin notes on a join request (user rule, 2026-11-25). Internal by default; `shared` ones are also sent to the
+/// applicant (notification + shown on her request in the app).
+model JoinRequestNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @db.Uuid
+  text      String
+  shared    Boolean  @default(false)
+  adminId   String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  request JoinRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+}
+
+// ───────────────────────── Wallet ─────────────────────────
+
+enum WalletTxnKind {
+  BOOKING_EARNING
+  WITHDRAWAL
+  WITHDRAWAL_REVERSAL
+  REFUND
+  ADJUSTMENT
+  /// Fine collected from a booking earning (negative). refId = "<penaltyId>:<itemId>".
+  PENALTY
+  /// Commission debt collected from a booking earning (negative). refId = itemId.
+  COMMISSION_DEBT
+  /// Customer credit for a service cancelled because of the expert (settings.expertCancel). refId = itemId.
+  COMPENSATION
+}
+
+/// Append-only ledger; User.walletBalance is the running total, updated in the same transaction.
+model WalletTxn {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  kind          WalletTxnKind
+  amountHalalas Int
+  refId         String?
+  note          String?
+  createdAt     DateTime      @default(now())
+  /// Expert dues: null = still owed to her (shown red), set = paid in that تصفية (shown green).
+  settlementId  String?       @db.Uuid
+
+  user       User        @relation(fields: [userId], references: [id])
+  settlement Settlement? @relation(fields: [settlementId], references: [id])
+
+  @@unique([kind, refId])
+  @@index([userId, createdAt])
+  @@index([userId, settlementId])
+}
+
+/// تصفية مستحقات خبيرة: the company paid her (outside the app — bank transfer / STC Pay) everything it owed her at
+/// that moment, and an admin pressed «تم السداد». Every ledger row it covers points here.
+model Settlement {
+  id            String   @id @default(uuid()) @db.Uuid
+  expertId      String   @db.Uuid
+  amountHalalas Int
+  /// Where it was sent (snapshot): "BANK" | "STC_PAY", the bank / "STC Pay", last 4 of the IBAN or number.
+  method        String
+  accountLabel  String
+  accountLast4  String
+  /// Bank transfer / STC Pay reference (optional) and receipt (optional, private: her + finance admins).
+  transferRef   String?
+  receiptFileId String?  @db.Uuid
+  note          String?
+  adminId       String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId])
+  rows   WalletTxn[]
+
+  @@index([expertId, createdAt])
+  @@index([createdAt])
+}
+
+enum WithdrawalStatus {
+  PENDING
+  TRANSFERRED
+  REJECTED
+}
+
+enum WithdrawalSource {
+  /// The expert asked for it (صرف عند الطلب).
+  REQUEST
+  /// Created by the payout schedule (صرف دوري).
+  SCHEDULED
+}
+
+model Withdrawal {
+  id            String           @id @default(uuid()) @db.Uuid
+  expertId      String           @db.Uuid
+  amountHalalas Int
+  feeHalalas    Int              @default(0)
+  status        WithdrawalStatus @default(PENDING)
+  source        WithdrawalSource @default(REQUEST)
+  /// SCHEDULED: the payout period ("2026-W47", "2026-11") — one scheduled payout per expert per period.
+  periodKey     String?
+  ibanLast4     String
+  bankName      String
+  decidedById   String?          @db.Uuid
+  decidedAt     DateTime?
+  rejectReason  String?
+  /// Proof of the bank transfer made outside the app: reference number (required to mark TRANSFERRED) + optional receipt.
+  transferRef   String?
+  receiptFileId String?          @db.Uuid
+  createdAt     DateTime         @default(now())
+
+  expert ExpertProfile @relation(fields: [expertId], references: [userId])
+
+  @@unique([expertId, periodKey])
+  @@index([status, createdAt])
+}
+
+enum RefundStatus {
+  /// Waits for a staff decision (refund approval policy).
+  PENDING_APPROVAL
+  /// Approved to the original payment method — waits for the gateway / staff confirmation.
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+enum RefundDestination {
+  WALLET
+  ORIGINAL_PAYMENT
+}
+
+/// استرداد للعميلة — one per cause (a cancelled service, or a payment captured on a cancelled booking).
+model Refund {
+  id               String             @id @default(uuid()) @db.Uuid
+  /// "item:<bookingItemId>" | "payment:<paymentId>" — never two refunds for the same cause.
+  refKey           String             @unique
+  bookingId        String             @db.Uuid
+  itemId           String?            @db.Uuid
+  customerId       String             @db.Uuid
+  requestedHalalas Int
+  /// Final amount (≤ requested; 0 when rejected).
+  amountHalalas    Int                @default(0)
+  cancelledBy      String?
+  reason           String?
+  status           RefundStatus
+  destination      RefundDestination?
+  decidedById      String?            @db.Uuid
+  decidedAt        DateTime?
+  decisionNote     String?
+  completedAt      DateTime?
+  completedById    String?            @db.Uuid
+  /// Gateway refund id, or the bank/transfer reference entered by staff.
+  gatewayRef       String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  booking  Booking @relation(fields: [bookingId], references: [id])
+  customer User    @relation("CustomerRefunds", fields: [customerId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+enum ReferralKind {
+  /// She invited a friend to the app (her code at sign-up).
+  APP
+  /// She recommended an expert (shared the expert's link with her code).
+  EXPERT
+}
+
+enum ReferralStatus {
+  PENDING
+  /// The friend met the earning method's condition (points were granted per the rules).
+  QUALIFIED
+  EXPIRED
+}
+
+/// ترشيح — who invited whom. Rewards come from EarnRule (REFERRAL_APP / REFERRAL_EXPERT) and their conditions.
+model Referral {
+  id          String         @id @default(uuid()) @db.Uuid
+  kind        ReferralKind
+  /// "app:<refereeId>" | "expert:<refereeId>:<expertId>" — a friend can be referred once per app / per expert.
+  refKey      String         @unique
+  referrerId  String         @db.Uuid
+  refereeId   String         @db.Uuid
+  expertId    String?        @db.Uuid
+  status      ReferralStatus @default(PENDING)
+  qualifiedAt DateTime?
+  createdAt   DateTime       @default(now())
+
+  referrer User @relation("ReferralsMade", fields: [referrerId], references: [id])
+  referee  User @relation("ReferralsReceived", fields: [refereeId], references: [id])
+
+  @@index([referrerId, createdAt])
+}
+
+// ───────────────────────── Files ─────────────────────────
+
+enum FileKind {
+  AVATAR
+  SERVICE_PHOTO
+  PORTFOLIO
+  CERTIFICATE
+  BANNER
+  /// Bank-transfer receipt for a withdrawal (private: the expert and FINANCE admins).
+  RECEIPT
+}
+
+enum PolicyKind {
+  TERMS
+  PRIVACY
+  CANCELLATION
+}
+
+/// الشروط والأحكام / سياسة الخصوصية / سياسة الإلغاء — every publish is a new immutable version.
+model PolicyDocument {
+  id            String     @id @default(uuid()) @db.Uuid
+  kind          PolicyKind
+  version       Int
+  title         String
+  body          String
+  publishedAt   DateTime   @default(now())
+  publishedById String?    @db.Uuid
+
+  publishedBy AdminUser? @relation(fields: [publishedById], references: [id], onDelete: SetNull)
+
+  @@unique([kind, version])
+}
+
+model StoredFile {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String?  @db.Uuid
+  /// Uploaded from the admin dashboard.
+  adminId   String?  @db.Uuid
+  kind      FileKind
+  /// Detected from the file's bytes, not from the client's Content-Type.
+  mime      String
+  size      Int
+  /// Public files (photos, banners) are served to anyone; private ones (certificates) only to the owner and admins.
+  isPublic  Boolean
+  createdAt DateTime @default(now())
+
+  owner         User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  servicePhotos ServicePhoto[]
+
+  @@index([ownerId])
+}
+
+// ───────────── Notifications (الإشعارات والتنبيهات) ─────────────
+
+/**
+ * One item in a user's in-app inbox. A push (Expo) is a delivery of this row; the row is the source of truth.
+ */
+model Notification {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  /// Automatic alert key (src/notifications/alerts.ts) or "campaign".
+  kind       String
+  title      String
+  body       String
+  /// In-app deep link (hawaa://…), allow-listed server-side.
+  link       String?
+  campaignId String?   @db.Uuid
+  /// Idempotency for automatic alerts: the same event never notifies the same user twice.
+  dedupeKey  String?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  user     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campaign NotificationCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([campaignId])
+}
+
+/**
+ * Expo push token of a signed-in device. A token belongs to one user at a time (registering again moves it).
+ */
+model PushToken {
+  token      String   @id
+  userId     String   @db.Uuid
+  /// "ios" | "android"
+  platform   String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum CampaignStatus {
+  SCHEDULED
+  SENDING
+  SENT
+  CANCELLED
+}
+
+/**
+ * Admin broadcast (إشعار جديد): sent now or at `scheduledAt`. Each recipient gets a Notification row.
+ */
+model NotificationCampaign {
+  id             String         @id @default(uuid()) @db.Uuid
+  title          String
+  body           String
+  link           String?
+  /// "customers" | "points" | "new" | "experts"
+  audience       String
+  /// Empty = every city.
+  cityIds        String[]
+  includeExperts Boolean        @default(false)
+  status         CampaignStatus @default(SCHEDULED)
+  scheduledAt    DateTime
+  sentAt         DateTime?
+  recipients     Int            @default(0)
+  pushed         Int            @default(0)
+  createdById    String         @db.Uuid
+  cancelledAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  createdBy     AdminUser      @relation(fields: [createdById], references: [id])
+  notifications Notification[]
+
+  @@index([status, scheduledAt])
+}
+
+/**
+ * On/off switch per automatic alert (التنبيهات التلقائية). No row = the alert's default.
+ */
+/// قوالب الإشعارات: the admin's edits to an automatic notification's text (src/notifications/templates.ts holds the
+/// defaults; null = default) and whether it is also sent as an SMS.
+model NotificationTemplate {
+  /// Template id from templates.ts (e.g. "booking_new.expert").
+  id          String   @id
+  title       String?
+  body        String?
+  sms         Boolean  @default(false)
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+}
+
+model AutoAlertSetting {
+  key         String   @id
+  enabled     Boolean
+  updatedById String?  @db.Uuid
+  updatedAt   DateTime @updatedAt
+}
+
+// ───────────── Admin alerts (تنبيهات لوحة التحكم) ─────────────
+
+/**
+ * Something that needs an admin: a new complaint, a withdrawal to transfer, a refund to approve, a join request…
+ * Shown to every admin whose role has `permission`; `href` is the dashboard page that handles it.
+ */
+model AdminAlert {
+  id         String          @id @default(uuid()) @db.Uuid
+  /// e.g. "complaint_new", "withdrawal_new" (src/notifications/admin-alerts.ts)
+  kind       String
+  permission AdminPermission
+  title      String
+  body       String
+  /// Dashboard path, e.g. "/complaints?c=<id>".
+  href       String
+  /// The same event never alerts twice.
+  dedupeKey  String?         @unique
+  createdAt  DateTime        @default(now())
+
+  reads AdminAlertRead[]
+
+  @@index([permission, createdAt(sort: Desc)])
+  @@index([createdAt])
+}
+
+/** Per-admin read state (each admin has her own unread badge). */
+model AdminAlertRead {
+  alertId String   @db.Uuid
+  adminId String   @db.Uuid
+  readAt  DateTime @default(now())
+
+  alert AdminAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  admin AdminUser  @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@id([alertId, adminId])
+  @@index([adminId])
+}
+
+// ───────────────────────── Commission exemptions ─────────────────────────
+
+enum ExemptionLimit {
+  /// The first N services booked with her while it is current (cancelled ones don't count).
+  ORDERS
+  DAYS
+  MONTHS
+}
+
+enum ExemptionSource {
+  /// Given automatically when her join request is approved (an offer with forNewExperts).
+  NEW_ACCOUNT
+  /// Given to her by an admin (even if she had one before).
+  GIFT
+}
+
+/// عرض إعفاء من العمولة — a template the admins define: how long (N orders / days / months), and whether every
+/// newly approved expert gets it automatically. Admins can also gift it to one expert.
+model CommissionExemptionOffer {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  limitKind     ExemptionLimit
+  limitValue    Int
+  /// Granted automatically to every expert approved while it is active.
+  forNewExperts Boolean        @default(false)
+  active        Boolean        @default(true)
+  createdById   String?        @db.Uuid
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @default(now()) @updatedAt
+
+  grants ExpertExemption[]
+}
+
+/// A commission exemption one expert has. Her exemptions run one after another (createdAt order): a gift given
+/// while another is running starts when that one ends. While one is current, her new services are booked at 0%.
+model ExpertExemption {
+  id          String          @id @default(uuid()) @db.Uuid
+  expertId    String          @db.Uuid
+  offerId     String?         @db.Uuid
+  source      ExemptionSource
+  limitKind   ExemptionLimit
+  limitValue  Int
+  /// When it became / becomes current. Null = waiting behind an "N orders" exemption (set when it starts).
+  startsAt    DateTime?
+  /// DAYS / MONTHS: end of its window (set with startsAt).
+  endsAt      DateTime?
+  note        String?
+  grantedById String?         @db.Uuid
+  revokedAt   DateTime?
+  revokedById String?         @db.Uuid
+  createdAt   DateTime        @default(now())
+
+  expert ExpertProfile             @relation(fields: [expertId], references: [userId], onDelete: Cascade)
+  offer  CommissionExemptionOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  items  BookingItem[]
+
+  @@index([expertId, createdAt])
+}

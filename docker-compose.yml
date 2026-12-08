@@ -1,0 +1,41 @@
+# API server: hawaa-api + Caddy (HTTPS from Let's Encrypt, automatic renewals).
+# Before the first start: copy .env.production.example → .env and deploy/Caddyfile values (see DEPLOY.md).
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      TRUST_PROXY: 1 # exactly one proxy (Caddy) in front
+      UPLOAD_DIR: /app/storage/uploads
+    volumes:
+      - uploads:/app/storage/uploads
+    expose:
+      - "4000" # reachable from Caddy only, never published on the host
+    logging: &logging
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment: # only what the Caddyfile needs — the API's secrets stay out of this container
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+      ADMIN_SERVER_IP: ${ADMIN_SERVER_IP:?set ADMIN_SERVER_IP in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  uploads: # uploaded photos/receipts — back this up (see DEPLOY.md)
+  caddy_data:
+  caddy_config:

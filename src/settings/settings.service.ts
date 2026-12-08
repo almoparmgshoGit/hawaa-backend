@@ -1,0 +1,69 @@
+import { Controller, Get, Global, Injectable, Module } from '@nestjs/common';
+
+import { Public } from '../common/auth-context.js';
+
+import type { PlatformSettings } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { DEFAULT_CONFIG, readConfig } from '../assistant/assistant.config.js';
+import { availablePayMethods } from '../payments/pay-methods.js';
+
+/** Platform settings (single row id=1), cached for a few seconds. Business rules read them from here, never from the client. */
+@Injectable()
+export class SettingsService {
+  private cache?: { value: PlatformSettings; at: number };
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async get(): Promise<PlatformSettings> {
+    if (this.cache && Date.now() - this.cache.at < 5_000) return this.cache.value;
+    const value = await this.prisma.platformSettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
+    this.cache = { value, at: Date.now() };
+    return value;
+  }
+
+  invalidate() {
+    this.cache = undefined;
+  }
+}
+
+/** What the app needs from إعدادات المنصة — public, no business rules or money settings beyond what customers see. */
+@Controller('app-config')
+export class AppConfigController {
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /** The live assistant config's intro (newest version), or the defaults. */
+  private async assistantIntro() {
+    const row = await this.prisma.aiConfigVersion.findFirst({ orderBy: { createdAt: 'desc' }, select: { config: true } });
+    const c = row ? readConfig(row.config) : DEFAULT_CONFIG;
+    return { name: c.name, greeting: c.greeting, chips: c.chips };
+  }
+
+  @Public()
+  @Get()
+  async get() {
+    const s = await this.settings.get();
+    // مساعدة حواء الذكية answers with AI only when it's on, set up, and the chosen provider has a key.
+    const assistantAi = !!(s.aiEnabled && s.aiProvider && s.aiModel) && (await this.prisma.aiProviderKey.count({ where: { provider: s.aiProvider! } })) > 0;
+    return {
+      assistantAi,
+      /** مساعدة حواء's name, greeting and quick replies (dashboard › مساعدة حواء). */
+      assistant: await this.assistantIntro(),
+      platformName: s.platformName,
+      /** International digits for wa.me (05xxxxxxxx → 9665xxxxxxxx), or '' when not set. */
+      supportWhatsapp: s.supportWhatsapp ? `966${s.supportWhatsapp.slice(1)}` : '',
+      supportHours: s.supportHours,
+      latestVersion: s.appVersion,
+      maintenanceMode: s.maintenanceMode,
+      acceptExpertApplications: s.acceptExpertApplications,
+      /** Offered at checkout: switched on AND payable (HyperPay entity set, or development without HyperPay). */
+      payments: availablePayMethods(s),
+    };
+  }
+}
+
+@Global()
+@Module({ providers: [SettingsService], controllers: [AppConfigController], exports: [SettingsService] })
+export class SettingsModule {}

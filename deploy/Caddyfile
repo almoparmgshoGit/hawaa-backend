@@ -1,12 +1,12 @@
-# API_DOMAIN and ADMIN_SERVER_IP come from .env (docker compose passes them to Caddy).
+# API_DOMAIN and DASHBOARD_PROXY_SECRET come from .env (docker compose passes them to Caddy).
 {$API_DOMAIN} {
 	encode zstd gzip
 
-	# /api/v1/admin/* is only ever called by the dashboard's server, never by a browser or the app:
-	# anyone else gets a plain 404 (the admin API isn't even visible from the internet).
+	# /api/v1/admin/* is only ever called by the dashboard's server (which sends the shared key), never by a browser
+	# or the app: anyone else gets a plain 404 (the admin API isn't even visible from the internet).
 	@adminFromOutside {
 		path /api/v1/admin /api/v1/admin/*
-		not remote_ip {$ADMIN_SERVER_IP}
+		not header X-Dashboard-Key {$DASHBOARD_PROXY_SECRET}
 	}
 	respond @adminFromOutside 404
 

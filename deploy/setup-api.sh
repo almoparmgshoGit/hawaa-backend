@@ -5,7 +5,7 @@
 #   cd /opt/hawaa-api && sudo bash deploy/setup-api.sh
 #
 # Answers can be given up front instead of typed:
-#   API_DOMAIN=api.example.com ADMIN_SERVER_IP=1.2.3.4 ADMIN_DOMAIN=admin.example.com EMAIL=you@example.com sudo -E bash deploy/setup-api.sh
+#   API_DOMAIN=api.example.com ADMIN_DOMAIN=hawaa-admin.vercel.app EMAIL=you@example.com sudo -E bash deploy/setup-api.sh
 set -euo pipefail
 
 APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -44,11 +44,9 @@ is_placeholder() { [ -z "$1" ] || [[ "$1" == *example.com* ]] || [[ "$1" == *CHA
 step "Settings"
 [ -f "$ENV_FILE" ] || cp "$APP_DIR/.env.production.example" "$ENV_FILE"
 cur=$(get_env API_DOMAIN);      is_placeholder "$cur" || API_DOMAIN=${API_DOMAIN:-$cur}
-cur=$(get_env ADMIN_SERVER_IP); is_placeholder "$cur" || ADMIN_SERVER_IP=${ADMIN_SERVER_IP:-$cur}
 ask API_DOMAIN "API domain (DNS A record must point to this server), e.g. api.hawaa.sa"
 [ -n "$API_DOMAIN" ] || die "API domain is required"
-ask ADMIN_SERVER_IP "Dashboard server public IP (Enter = not known yet, admin API stays closed)"
-ask ADMIN_DOMAIN "Dashboard domain, e.g. admin.hawaa.sa (Enter = skip)"
+ask ADMIN_DOMAIN "Dashboard domain, e.g. hawaa-admin.vercel.app (Enter = skip)"
 ask EMAIL "Email for the HTTPS certificate (Let's Encrypt notices)"
 [ -n "$EMAIL" ] || die "email is required"
 
@@ -109,7 +107,6 @@ set_env PORT 4000
 set_env TRUST_PROXY 1
 set_env UPLOAD_DIR "$UPLOADS"
 set_env API_DOMAIN "$API_DOMAIN"
-[ -n "$ADMIN_SERVER_IP" ] && set_env ADMIN_SERVER_IP "$ADMIN_SERVER_IP"
 [ -n "$ADMIN_DOMAIN" ] && set_env CORS_ORIGINS "https://$ADMIN_DOMAIN"
 is_placeholder "$(get_env CORS_ORIGINS)" && set_env CORS_ORIGINS ""
 for k in JWT_ACCESS_SECRET ADMIN_JWT_ACCESS_SECRET OTP_HMAC_SECRET REFRESH_TOKEN_PEPPER PAYMENT_WEBHOOK_SECRET DASHBOARD_PROXY_SECRET; do
@@ -146,12 +143,9 @@ ok "hawaa-api running on 127.0.0.1:4000"
 step "Firewall, Nginx, HTTPS"
 ufw allow OpenSSH >/dev/null; ufw allow 'Nginx Full' >/dev/null; ufw --force enable >/dev/null
 cp deploy/nginx-proxy-snippet.conf /etc/nginx/snippets/hawaa-proxy.conf
-if [ -n "$ADMIN_SERVER_IP" ]; then
-  sed -e "s/api.example.com/$API_DOMAIN/" -e "s/203.0.113.10/$ADMIN_SERVER_IP/" deploy/nginx-api.conf > /etc/nginx/sites-available/hawaa-api
-else
-  sed -e "s/api.example.com/$API_DOMAIN/" -e "/allow 203.0.113.10;/d" deploy/nginx-api.conf > /etc/nginx/sites-available/hawaa-api
-  warn "admin API closed to everyone until you re-run with ADMIN_SERVER_IP"
-fi
+KEY=$(get_env DASHBOARD_PROXY_SECRET)
+sed -e "s|api.example.com|$API_DOMAIN|" -e "s|__DASHBOARD_KEY__|$KEY|" deploy/nginx-api.conf > /etc/nginx/sites-available/hawaa-api
+chmod 600 /etc/nginx/sites-available/hawaa-api   # holds the dashboard key
 ln -sf /etc/nginx/sites-available/hawaa-api /etc/nginx/sites-enabled/hawaa-api
 rm -f /etc/nginx/sites-enabled/default
 nginx -t -q || die "nginx config test failed"

@@ -28,7 +28,7 @@ services:
       - "443:443/udp"
     environment: # only what the Caddyfile needs — the API's secrets stay out of this container
       API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
-      ADMIN_SERVER_IP: ${ADMIN_SERVER_IP:?set ADMIN_SERVER_IP in .env}
+      DASHBOARD_PROXY_SECRET: ${DASHBOARD_PROXY_SECRET:?set DASHBOARD_PROXY_SECRET in .env}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

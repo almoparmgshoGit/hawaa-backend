@@ -269,3 +269,16 @@ sudo crontab -u postgres -e
 الاسترجاع: `pg_restore --clean --no-owner --role=hawaa -d hawaa /var/backups/hawaa/db-YYYY-MM-DD.dump`
 
 ⚠️ النسخ الاحتياطية على نفس السيرفر مش كفاية: لو السيرفر وقع بتضيع معاه. انقليها يومياً لمكان تاني (rsync لسيرفر تاني، أو S3/R2)، ومعاها مجلد الصور `/var/lib/hawaa/uploads`.
+
+---
+
+# لوحة التحكم على Vercel
+
+- Import الـ repo `hawaa-admin` في Vercel (Framework: Next.js، من غير أي تغيير في أوامر الـ build).
+- Environment Variables (Production):
+  - `HAWAA_API_URL` = `https://<API_DOMAIN>/api/v1`
+  - `HAWAA_PUBLIC_API_URL` = نفس الرابط
+  - `DASHBOARD_PROXY_SECRET` = نفس القيمة اللي في `.env` بتاع الـ API
+- Settings ← Functions ← Region: أقرب منطقة لسيرفر الـ API.
+- مسارات `/api/v1/admin/*` على الـ API مقفولة بالسر ده (مش بالـ IP، لأن Vercel ملوش IP ثابت): من غيره أي طلب بياخد 404.
+- حدّ Vercel لحجم الطلب 4.5 MB: صورة أكبر من كده من لوحة التحكم هترفض.

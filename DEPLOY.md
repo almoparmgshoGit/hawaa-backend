@@ -125,3 +125,95 @@ git pull && docker compose up -d --build
 - الـ API لازم يشتغل **نسخة واحدة بس**: حدود الطلبات والمهام الدورية (إلغاء الحجوزات المتأخرة، انتهاء النقاط، الإشعارات) في ذاكرة السيرفر. لو احتجتي أكتر من نسخة: Redis للـ throttler، والمهام الدورية تشتغل على نسخة واحدة.
 - `OTP_DEV_ECHO` و`dev-confirm` للدفع مقفولين تلقائياً في production.
 - اللوجز: `docker compose logs`، ومحدودة بـ 5 ملفات × 20 MB لكل خدمة.
+
+---
+
+# من غير Docker (Node + systemd + Nginx)
+
+الملفات: `deploy/hawaa-api.service` و`deploy/nginx-api.conf` و`deploy/nginx-proxy-snippet.conf` (وفي hawaa-admin: `deploy/hawaa-admin.service` و`deploy/nginx-admin.conf`).
+
+## سيرفر الـ API
+
+```bash
+# Node 24 + Nginx + certbot
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs nginx certbot python3-certbot-nginx git
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw --force enable
+
+# مستخدم مخصوص للتطبيق + مجلد الصور
+sudo useradd --system --create-home --shell /usr/sbin/nologin hawaa
+sudo mkdir -p /var/lib/hawaa/uploads && sudo chown -R hawaa:hawaa /var/lib/hawaa
+
+# الكود
+sudo git clone https://github.com/almoparmgshoGit/hawaa-backend.git /opt/hawaa-api
+sudo chown -R hawaa:hawaa /opt/hawaa-api
+cd /opt/hawaa-api
+sudo -u hawaa cp .env.production.example .env && sudo chmod 600 .env
+sudo -u hawaa nano .env   # فكّي التعليق عن سطور "Without Docker" (NODE_ENV, PORT, TRUST_PROXY=1, UPLOAD_DIR)
+
+# build + قاعدة البيانات
+sudo -u hawaa npm ci
+sudo -u hawaa npm run build
+sudo -u hawaa npx prisma migrate deploy
+sudo -u hawaa npm run db:seed                                   # قاعدة جديدة بس
+sudo -u hawaa npm run admin:create -- --email you@example.com --name "الاسم"   # قاعدة جديدة بس
+
+# الخدمة
+sudo cp deploy/hawaa-api.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now hawaa-api
+sudo systemctl status hawaa-api
+
+# Nginx + HTTPS
+sudo cp deploy/nginx-proxy-snippet.conf /etc/nginx/snippets/hawaa-proxy.conf
+sudo cp deploy/nginx-api.conf /etc/nginx/sites-available/hawaa-api
+sudo nano /etc/nginx/sites-available/hawaa-api   # الدومين + IP سيرفر اللوحة
+sudo ln -s /etc/nginx/sites-available/hawaa-api /etc/nginx/sites-enabled/
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d api.example.com --redirect -m you@example.com --agree-tos
+```
+
+اللوجز: `sudo journalctl -u hawaa-api -f`
+
+التحديث:
+
+```bash
+cd /opt/hawaa-api
+sudo -u hawaa git pull
+sudo -u hawaa npm ci && sudo -u hawaa npm run build
+sudo -u hawaa npx prisma migrate deploy
+sudo systemctl restart hawaa-api
+```
+
+نسخة احتياطية للصور (cron يومي): `tar czf /opt/backups/uploads-$(date +%F).tgz -C /var/lib/hawaa/uploads .`
+
+## سيرفر اللوحة
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs nginx certbot python3-certbot-nginx git
+sudo ufw allow OpenSSH && sudo ufw allow 'Nginx Full' && sudo ufw --force enable
+sudo useradd --system --create-home --shell /usr/sbin/nologin hawaa
+
+sudo git clone <رابط repo اللوحة> /opt/hawaa-admin/src
+sudo chown -R hawaa:hawaa /opt/hawaa-admin
+cd /opt/hawaa-admin
+sudo -u hawaa cp src/.env.production.example .env && sudo chmod 600 .env
+sudo -u hawaa nano .env   # HAWAA_API_URL, HAWAA_PUBLIC_API_URL, DASHBOARD_PROXY_SECRET
+
+# build → نسخ السيرفر المستقل لـ /opt/hawaa-admin/app
+cd src && sudo -u hawaa npm ci && sudo -u hawaa npm run build
+sudo -u hawaa rm -rf ../app && sudo -u hawaa cp -r .next/standalone ../app
+sudo -u hawaa cp -r .next/static ../app/.next/static && sudo -u hawaa cp -r public ../app/public 2>/dev/null || true
+
+sudo cp deploy/hawaa-admin.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now hawaa-admin
+
+sudo cp deploy/nginx-admin.conf /etc/nginx/sites-available/hawaa-admin
+sudo nano /etc/nginx/sites-available/hawaa-admin   # الدومين
+sudo ln -s /etc/nginx/sites-available/hawaa-admin /etc/nginx/sites-enabled/ && sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d admin.example.com --redirect -m you@example.com --agree-tos
+```
+
+التحديث: `git pull` في `src`، وبعدين نفس أوامر الـ build والنسخ، وبعدها `sudo systemctl restart hawaa-admin`.

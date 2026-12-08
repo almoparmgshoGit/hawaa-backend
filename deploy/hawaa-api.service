@@ -1,0 +1,26 @@
+# systemd unit for hawaa-api (no Docker). Install:
+#   sudo cp deploy/hawaa-api.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now hawaa-api
+[Unit]
+Description=hawaa-api (NestJS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hawaa
+Group=hawaa
+WorkingDirectory=/opt/hawaa-api
+# .env in WorkingDirectory is read by the app (dotenv); these override it.
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=5
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/hawaa/uploads
+
+[Install]
+WantedBy=multi-user.target

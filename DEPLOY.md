@@ -217,3 +217,55 @@ sudo certbot --nginx -d admin.example.com --redirect -m you@example.com --agree-
 ```
 
 التحديث: `git pull` في `src`، وبعدين نفس أوامر الـ build والنسخ، وبعدها `sudo systemctl restart hawaa-admin`.
+
+---
+
+# قاعدة البيانات على نفس سيرفر الـ API (بدل Neon)
+
+PostgreSQL 17 بيسمع على `localhost` بس (مش مفتوح على الإنترنت). الكود ما بيحتاجش أي إضافات (extensions).
+
+```bash
+# PostgreSQL 17 من المستودع الرسمي
+sudo apt-get install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+sudo apt-get install -y postgresql-17
+
+# مستخدم + قاعدة (الباسورد hex عشان ما يبوّظش الرابط)
+DB_PASS=$(openssl rand -hex 24); echo "$DB_PASS"
+sudo -u postgres psql -c "CREATE ROLE hawaa LOGIN PASSWORD '$DB_PASS';"
+sudo -u postgres psql -c "CREATE DATABASE hawaa OWNER hawaa;"
+```
+
+في `/opt/hawaa-api/.env` (الاتنين نفس الرابط):
+
+```
+DATABASE_URL="postgresql://hawaa:الباسورد@127.0.0.1:5432/hawaa"
+DIRECT_DATABASE_URL="postgresql://hawaa:الباسورد@127.0.0.1:5432/hawaa"
+```
+
+وبعدين `npx prisma migrate deploy` و`db:seed` زي ما هو مكتوب فوق.
+
+## نقل البيانات الموجودة من Neon (اختياري — بدل seed)
+
+```bash
+# الرابط المباشر بتاع Neon (مش pooler)
+pg_dump "postgresql://USER:PASS@HOST.neon.tech/neondb?sslmode=require" \
+  --no-owner --no-privileges --format=custom -f /tmp/neon.dump
+pg_restore --no-owner --role=hawaa -d "postgresql://hawaa:الباسورد@127.0.0.1:5432/hawaa" /tmp/neon.dump
+rm /tmp/neon.dump
+```
+
+بعد النقل: `DATA_ENCRYPTION_KEY` لازم يفضل زي ما هو في التطوير، وما تشغّليش `db:seed`.
+
+## نسخة احتياطية يومية
+
+```bash
+sudo mkdir -p /var/backups/hawaa && sudo chown postgres:postgres /var/backups/hawaa
+sudo crontab -u postgres -e
+# أضيفي السطر ده:
+30 2 * * * pg_dump -Fc hawaa -f /var/backups/hawaa/db-$(date +\%F).dump && find /var/backups/hawaa -name 'db-*' -mtime +14 -delete
+```
+
+الاسترجاع: `pg_restore --clean --no-owner --role=hawaa -d hawaa /var/backups/hawaa/db-YYYY-MM-DD.dump`
+
+⚠️ النسخ الاحتياطية على نفس السيرفر مش كفاية: لو السيرفر وقع بتضيع معاه. انقليها يومياً لمكان تاني (rsync لسيرفر تاني، أو S3/R2)، ومعاها مجلد الصور `/var/lib/hawaa/uploads`.

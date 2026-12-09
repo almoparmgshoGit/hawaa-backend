@@ -10,12 +10,12 @@ import {
   RequirePermissions,
 } from '../common/auth-context.js';
 import { badRequest, forbidden } from '../common/errors.js';
-import { SMS_PROVIDERS, SmsService } from '../auth/sms.service.js';
+import { MAX_TEST_PHONES, SMS_PROVIDERS, SmsService } from '../auth/sms.service.js';
 import { AssistantService } from '../assistant/assistant.service.js';
 import { AI_PROVIDERS } from '../assistant/providers.js';
 import { assistantConfigSchema } from '../assistant/assistant.config.js';
 import { chatMessages } from '../assistant/assistant.module.js';
-import { slug, uuid } from '../common/schemas.js';
+import { saudiPhone, slug, uuid } from '../common/schemas.js';
 import { Throttle } from '@nestjs/throttler';
 import type { PlatformSettings } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -26,7 +26,8 @@ import { PaymentGatewayService } from '../payments/payment-gateway.service.js';
 const int = (min: number, max: number) => z.number().int().min(min).max(max);
 
 /** The settings row without the SMS secrets — the encrypted keys never leave the server. */
-const withoutSecrets = ({ smsApiKeyEnc: _a, taqnyatApiKeyEnc: _t, hyperpayTokenEnc: _h, hyperpayWebhookKeyEnc: _w, ...rest }: PlatformSettings) => rest;
+/** smsTestPhones: shown (to the owner) only through GET /admin/settings/sms. */
+const withoutSecrets = ({ smsApiKeyEnc: _a, taqnyatApiKeyEnc: _t, hyperpayTokenEnc: _h, hyperpayWebhookKeyEnc: _w, smsTestPhones: _p, ...rest }: PlatformSettings) => rest;
 
 /** A provider API key: printable ASCII, no spaces. Write-only. */
 const smsKey = z.string().trim().min(10).max(500).regex(/^[!-~]+$/, 'invalid key');
@@ -37,6 +38,8 @@ const smsProviderUpdate = z
   .strictObject({
     provider: z.enum(SMS_PROVIDERS).optional(),
     codeLength: int(4, 8).optional(),
+    /** Test numbers — their codes show in تنبيهات لوحة التحكم, never by SMS. Replaces the list. */
+    testPhones: z.array(saudiPhone).max(MAX_TEST_PHONES).optional(),
     authentica: z
       .strictObject({
         apiKey: smsKey.optional(),
@@ -196,7 +199,10 @@ export class AdminSettingsController {
 
   @Get('sms')
   async smsStatus(@CurrentAdmin() admin: AdminPrincipal) {
-    return { ...(await this.sms.providerStatus()), canEdit: await this.isOwner(admin) };
+    const owner = await this.isOwner(admin);
+    const status = await this.sms.providerStatus();
+    // Test numbers are owner business (their codes show in the dashboard).
+    return { ...status, testPhones: owner ? status.testPhones : [], canEdit: owner };
   }
 
   @Put('sms')
@@ -225,6 +231,7 @@ export class AdminSettingsController {
       p?.clearKey ? { keyRemoved: true } : p?.apiKey ? { keyChanged: true, keyLast4: p.apiKey.slice(-4) } : {};
     const meta = {
       ...rest,
+      ...(rest.testPhones && { testPhones: rest.testPhones.length }),
       ...(a && { authentica: { ...keyMeta(a), ...(a.templateId !== undefined && { templateId: a.templateId }) } }),
       ...(t && {
         taqnyat: {

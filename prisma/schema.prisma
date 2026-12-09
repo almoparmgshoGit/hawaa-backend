@@ -359,8 +359,11 @@ model PlatformSettings {
   smsTemplateId  Int?
   /// Digits in sign-in codes — for Authentica it must match the Authentica portal; the app shows this many boxes.
   smsCodeLength  Int     @default(4)
-  /// Active provider: "authentica" (makes + checks the code) | "taqnyat" (only delivers a code this server makes).
+  /// Active provider: "authentica" (makes + checks the code) | "taqnyat" (only delivers a code this server makes)
+  /// | "dashboard" (no SMS: the code this server makes shows in تنبيهات لوحة التحكم — for testing before launch).
   smsProvider    String  @default("authentica")
+  /// Test numbers (+9665XXXXXXXX): their sign-in codes always show in the dashboard, never by SMS, whatever the provider.
+  smsTestPhones  String[] @default([])
 
   // Taqnyat (taqnyat.sa) — Bearer token, AES-256-GCM encrypted like the Authentica key. Never returned by any endpoint.
   taqnyatApiKeyEnc    String?

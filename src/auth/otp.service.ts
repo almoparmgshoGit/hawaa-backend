@@ -60,7 +60,7 @@ export class OtpService {
   async request(phone: string, client: ClientInfo) {
     const now = Date.now();
     const hourAgo = new Date(now - 3_600_000);
-    const channel = await this.sms.channel();
+    const channel = await this.sms.channel(phone);
     if (!channel) throw OTP_UNAVAILABLE();
     // Our own code for the console (development) and Taqnyat; Authentica makes its own.
     const codeLength = channel.kind === 'console' ? env.OTP_LENGTH : channel.codeLength;
@@ -94,7 +94,22 @@ export class OtpService {
       return challenge.id;
     });
 
-    if (channel.kind === 'console' && code) {
+    if (channel.kind === 'dashboard' && code) {
+      // رسائل التحقق › «لوحة التحكم» or a test number: no SMS, the code shows in تنبيهات لوحة التحكم.
+      try {
+        await this.alerts.raise([
+          {
+            kind: 'otp_code',
+            title: `رمز التحقق: ${code}`,
+            body: `للجوال ${phone} — صالح ${Math.round(limits.otpTtlSec / 60)} دقائق. (لم تُرسل رسالة SMS)`,
+            href: '/alerts',
+          },
+        ]);
+      } catch (e) {
+        await this.prisma.otpChallenge.delete({ where: { id: challengeId } }).catch(() => undefined);
+        throw e;
+      }
+    } else if (channel.kind === 'console' && code) {
       await this.sms.deliver(channel, phone, code);
       // Development only (console codes never exist in production): the code also shows in تنبيهات لوحة التحكم.
       if (!isProd) {

@@ -10,18 +10,27 @@ import { TaqnyatClient, TaqnyatError } from './taqnyat.client.js';
 
 export const OTP_UNAVAILABLE = () => serviceUnavailable('otp_unavailable', 'خدمة التحقق غير متاحة حالياً، حاولي بعد قليل');
 
-export const SMS_PROVIDERS = ['authentica', 'taqnyat'] as const;
+export const SMS_PROVIDERS = ['authentica', 'taqnyat', 'dashboard'] as const;
 export type SmsProvider = (typeof SMS_PROVIDERS)[number];
+/** Providers that send real messages (and have a key to test). */
+export type SmsSender = Exclude<SmsProvider, 'dashboard'>;
+
+/** At most this many test numbers. */
+export const MAX_TEST_PHONES = 20;
 
 /**
  * How codes reach the phone — the provider is chosen in إعدادات المنصة › رسائل التحقق:
  *  - authentica: Authentica makes the code, sends it and checks it; this server never sees it.
  *  - taqnyat: this server makes the code (hash stored, checked here); Taqnyat only delivers the message.
+ *  - dashboard: no SMS — this server makes the code and OtpService shows it in تنبيهات لوحة التحكم (INTEGRATIONS
+ *    admins only). Chosen by the owner for all numbers (testing before launch), or used for her test numbers.
+ *    Customer/expert sign-in only: never for an admin password reset.
  *  - console: the chosen provider isn't set up, outside production only — the code is printed in the API console.
  *  - null: production and the chosen provider isn't set up → sign-in is unavailable (never the console in production).
  */
 export type OtpChannel =
   | { kind: 'console' }
+  | { kind: 'dashboard'; codeLength: number }
   | { kind: 'authentica'; apiKey: string; templateId: number | null; codeLength: number }
   | { kind: 'taqnyat'; apiKey: string; sender: string; templateName: string | null; codeLength: number };
 
@@ -32,6 +41,8 @@ export const ownsCode = (channel: OtpChannel) => channel.kind !== 'authentica';
 export type SmsProviderPatch = {
   provider?: SmsProvider;
   codeLength?: number;
+  /** Replaces the list (normalised +9665XXXXXXXX). */
+  testPhones?: string[];
   authentica?: { apiKey?: string | null; templateId?: number | null };
   taqnyat?: { apiKey?: string | null; sender?: string; templateName?: string | null };
 };
@@ -56,8 +67,12 @@ export class SmsService {
     private readonly taqnyat: TaqnyatClient,
   ) {}
 
-  async channel(): Promise<OtpChannel | null> {
+  /** phone: the number signing in — a test number gets the dashboard channel. Omitted for admin password resets. */
+  async channel(phone?: string): Promise<OtpChannel | null> {
     const s = await this.settings.get();
+    if (s.smsProvider === 'dashboard' || (phone && s.smsTestPhones.includes(phone))) {
+      return { kind: 'dashboard', codeLength: s.smsCodeLength };
+    }
     if (s.smsProvider === 'taqnyat') {
       if (s.taqnyatApiKeyEnc && s.taqnyatSender) {
         return { kind: 'taqnyat', apiKey: decrypt(s.taqnyatApiKeyEnc), sender: s.taqnyatSender, templateName: s.taqnyatTemplateName, codeLength: s.smsCodeLength };
@@ -77,6 +92,8 @@ export class SmsService {
       if (!code) throw OTP_UNAVAILABLE();
       return this.printOtp(phone, code);
     }
+    // Shown as an admin alert by OtpService; nothing goes out from here.
+    if (channel.kind === 'dashboard') throw OTP_UNAVAILABLE();
     try {
       if (channel.kind === 'authentica') await this.authentica.send(channel, phone);
       else {
@@ -146,8 +163,12 @@ export class SmsService {
     return {
       provider,
       codeLength: s.smsCodeLength,
-      /** Chosen provider not set up: codes go to the API console (development) or sign-in stops (production). */
-      mode: ready ? ('live' as const) : isProd ? ('off' as const) : ('console' as const),
+      /**
+       * dashboard: every code shows in the dashboard (no SMS). Chosen provider not set up: codes go to the API console
+       * (development) or sign-in stops (production).
+       */
+      mode: provider === 'dashboard' ? ('dashboard' as const) : ready ? ('live' as const) : isProd ? ('off' as const) : ('console' as const),
+      testPhones: s.smsTestPhones,
       authentica: { keySet: !!s.smsApiKeyEnc, keyLast4: s.smsApiKeyLast4, templateId: s.smsTemplateId },
       taqnyat: { keySet: !!s.taqnyatApiKeyEnc, keyLast4: s.taqnyatApiKeyLast4, sender: s.taqnyatSender, templateName: s.taqnyatTemplateName },
     };
@@ -160,7 +181,7 @@ export class SmsService {
 
     // Switching to a provider that isn't set up would stop sign-in — refuse it (removing the active key is allowed:
     // that's the explicit «حذف المفتاح» with its own confirmation).
-    if (patch.provider && patch.provider !== current.smsProvider) {
+    if (patch.provider && patch.provider !== current.smsProvider && patch.provider !== 'dashboard') {
       const ready =
         patch.provider === 'taqnyat'
           ? (t.apiKey !== undefined ? !!t.apiKey : !!current.taqnyatApiKeyEnc) && (t.sender ?? current.taqnyatSender)
@@ -179,6 +200,7 @@ export class SmsService {
       data: {
         ...(patch.provider && { smsProvider: patch.provider }),
         ...(patch.codeLength !== undefined && { smsCodeLength: patch.codeLength }),
+        ...(patch.testPhones && { smsTestPhones: [...new Set(patch.testPhones)].slice(0, MAX_TEST_PHONES) }),
         ...(a.apiKey === null
           ? { smsApiKeyEnc: null, smsApiKeyLast4: null }
           : a.apiKey !== undefined
@@ -201,6 +223,8 @@ export class SmsService {
   async testConnection(which?: SmsProvider): Promise<SmsTestResult> {
     const s = await this.settings.get();
     const provider = which ?? (s.smsProvider as SmsProvider);
+    // Nothing to connect to: codes stay in this server.
+    if (provider === 'dashboard') return { ok: true, provider, balance: null };
 
     if (provider === 'authentica') {
       if (!s.smsApiKeyEnc) return { ok: false, provider, reason: 'no_key' };

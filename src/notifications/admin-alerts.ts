@@ -30,6 +30,11 @@ export const ADMIN_ALERT_KINDS = {
   photos_pending: { permission: 'PHOTOS', label: 'صور بانتظار المراجعة' },
   /** Development only (no SMS key): the sign-in code of a customer/expert, so it can be read from the dashboard. */
   dev_otp: { permission: 'CUSTOMERS', label: 'رمز تحقق (تطوير)' },
+  /**
+   * رسائل التحقق › «لوحة التحكم» or a test number (production too): the sign-in code instead of an SMS. Anyone who
+   * reads it can sign in as that number → only admins who manage the integrations.
+   */
+  otp_code: { permission: 'INTEGRATIONS', label: 'رمز تحقق' },
 } as const satisfies Record<string, { permission: AdminPermission; label: string }>;
 
 export type AdminAlertKind = keyof typeof ADMIN_ALERT_KINDS;

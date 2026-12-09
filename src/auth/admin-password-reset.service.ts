@@ -47,11 +47,13 @@ export class AdminPasswordResetService {
   async request(who: ResetIdentifier, client: ClientInfo) {
     const ticket = randomToken();
     // Decided before looking the account up: the answer is the same for every identifier.
-    const channel = await this.sms.channel();
+    const sms = await this.sms.channel();
+    // «لوحة التحكم» mode: a reset code must never show in the dashboard (another admin could take the account).
+    const channel = sms?.kind === 'dashboard' ? null : sms;
     const codeLength = !channel || channel.kind === 'console' ? RESET_CODE_LENGTH : channel.codeLength;
     const answer = { ticket, expiresInSec: limits.adminResetTtlMinutes * 60, resendInSec: limits.adminResetCooldownSec, codeLength };
     if (!channel) {
-      this.logger.error('Password reset requested but no SMS key is set (dashboard → إعدادات المنصة → رسائل التحقق)');
+      this.logger.error('Password reset requested but no SMS provider sends messages (dashboard → إعدادات المنصة → رسائل التحقق)');
       return answer;
     }
 

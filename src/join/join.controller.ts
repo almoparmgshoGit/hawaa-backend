@@ -12,6 +12,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { AdminAlertsService } from '../notifications/admin-alerts.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { hashPassword, userPassword } from '../auth/passwords.js';
 import { isJoinField, JOIN_FIELD_KEYS } from './join-fields.js';
 
 const joinBody = z.strictObject({
@@ -28,6 +29,9 @@ const joinBody = z.strictObject({
   logoFileId: uuid.optional(),
   certificateFileId: uuid.optional(),
 });
+
+/** New application: + the password for «دخول الخبيرة» (saved hashed on her account, never on the request). */
+const submitBody = joinBody.extend({ password: userPassword.optional() });
 
 /** Every key is optional; which ones she may send depends on the fields the admin asked her to fix. */
 const resubmitBody = joinBody.partial().extend({ socialUrl2: socialUrl.nullable().optional() });
@@ -74,18 +78,22 @@ export class JoinController {
   @Roles('CUSTOMER')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post()
-  async submit(@CurrentUser() user: UserPrincipal, @Body({ schema: joinBody }) body: z.infer<typeof joinBody>) {
+  async submit(@CurrentUser() user: UserPrincipal, @Body({ schema: submitBody }) { password, ...body }: z.infer<typeof submitBody>) {
     if (!(await this.settings.get()).acceptExpertApplications) {
       throw forbidden('applications_closed', 'استقبال طلبات الانضمام متوقف حالياً');
     }
     const categories = [...new Set(body.categories)];
     await this.assertRefs(user.id, { ...body, categories });
 
+    const passwordHash = password ? await hashPassword(password) : undefined;
     try {
-      const created = await this.prisma.joinRequest.create({
+      const created = await this.prisma.$transaction(async (tx) => {
         // pendingKey is unique → a second pending request for the same user fails even under concurrency.
-        data: { ...body, categories, userId: user.id, pendingKey: user.id },
-        select: JOIN_SELECT,
+        const req = await tx.joinRequest.create({ data: { ...body, categories, userId: user.id, pendingKey: user.id }, select: JOIN_SELECT });
+        if (passwordHash) {
+          await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordFailures: 0, passwordLockedUntil: null } });
+        }
+        return req;
       });
       this.adminAlerts.fire('joinNew', async () => [
         {

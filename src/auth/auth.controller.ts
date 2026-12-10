@@ -16,12 +16,15 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminAuthService } from './admin-auth.service.js';
 import { AdminPasswordResetService, type ResetIdentifier } from './admin-password-reset.service.js';
 import { OtpService } from './otp.service.js';
-import { strongPassword } from './passwords.js';
+import { PasswordLoginService } from './password-login.service.js';
+import { strongPassword, userPassword } from './passwords.js';
 import { TokensService } from './tokens.service.js';
 
 const requestOtpSchema = z.strictObject({ phone: saudiPhone });
 const verifyOtpSchema = z.strictObject({ phone: saudiPhone, code: z.string().regex(/^\d{4,8}$/) });
 const refreshSchema = z.strictObject({ refreshToken: z.string().min(20).max(200) });
+const passwordLoginSchema = z.strictObject({ phone: saudiPhone, password: z.string().min(1).max(128) });
+const passwordResetSchema = z.strictObject({ phone: saudiPhone, code: z.string().regex(/^\d{4,8}$/), newPassword: userPassword });
 
 /** Strict per-IP limits on top of the global throttle (Brute Force on API). */
 const AUTH_LIMIT = { default: { limit: 10, ttl: 60_000 } };
@@ -31,7 +34,26 @@ export class AuthController {
   constructor(
     private readonly otp: OtpService,
     private readonly tokens: TokensService,
+    private readonly passwords: PasswordLoginService,
   ) {}
+
+  /** «دخول الخبيرة» — phone + password. */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('password/login')
+  @HttpCode(200)
+  passwordLogin(@Body({ schema: passwordLoginSchema }) body: z.infer<typeof passwordLoginSchema>, @ClientInfo() client: ClientInfo) {
+    return this.passwords.login(body.phone, body.password, client);
+  }
+
+  /** «نسيت كلمة المرور» — the code from POST otp/request + a new password → signed in, other sessions ended. */
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('password/reset')
+  @HttpCode(200)
+  passwordReset(@Body({ schema: passwordResetSchema }) body: z.infer<typeof passwordResetSchema>, @ClientInfo() client: ClientInfo) {
+    return this.otp.resetPassword(body.phone, body.code, body.newPassword, client);
+  }
 
   @Public()
   @Throttle(AUTH_LIMIT)

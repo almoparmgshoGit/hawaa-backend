@@ -7,6 +7,7 @@ import { badRequest, forbidden, tooMany } from '../common/errors.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import { AdminAlertsService } from '../notifications/admin-alerts.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { hashPassword } from './passwords.js';
 import { OTP_UNAVAILABLE, ownsCode, SmsService } from './sms.service.js';
 import { TokensService } from './tokens.service.js';
 
@@ -143,6 +144,38 @@ export class OtpService {
   }
 
   async verify(phone: string, code: string, client: ClientInfo) {
+    await this.consumeCode(phone, code);
+    const user = await this.findOrCreateUser(phone);
+    return this.signIn(user, client);
+  }
+
+  /**
+   * «نسيت كلمة المرور» (expert sign-in): the SMS code proves the number, then the new password replaces the old one,
+   * every other session ends and she is signed in. Only for an existing account — never creates one.
+   */
+  async resetPassword(phone: string, code: string, newPassword: string, client: ClientInfo) {
+    await this.consumeCode(phone, code);
+    const user = await this.prisma.user.findUnique({ where: { phone } });
+    if (!user) throw badRequest('no_account', 'لا يوجد حساب بهذا الرقم — سجّلي كخبيرة أولاً');
+    if (user.status !== 'ACTIVE') throw forbidden('account_blocked', 'تم إيقاف الحساب، تواصلي مع الدعم');
+    const passwordHash = await hashPassword(newPassword);
+    await this.prisma.user.update({ where: { id: user.id }, data: { passwordHash, passwordFailures: 0, passwordLockedUntil: null } });
+    await this.tokens.revokeAll('user', user.id, 'password_reset');
+    return this.signIn(user, client);
+  }
+
+  /** Session + the same body as every user sign-in (OTP, password, reset). */
+  async signIn(user: { id: string; role: string; firstName: string | null; status: string }, client: ClientInfo) {
+    if (user.status !== 'ACTIVE') throw forbidden('account_blocked', 'تم إيقاف الحساب، تواصلي مع الدعم');
+    const tokens = await this.tokens.startSession('user', user.id, client);
+    return {
+      ...tokens,
+      user: { id: user.id, role: user.role, firstName: user.firstName, needsProfile: !user.firstName },
+    };
+  }
+
+  /** Checks and uses up the latest code for this phone (throws when wrong, expired or locked). */
+  private async consumeCode(phone: string, code: string) {
     const hourAgo = new Date(Date.now() - 3_600_000);
     const failures = await this.prisma.otpChallenge.aggregate({
       where: { phone, createdAt: { gte: hourAgo } },
@@ -174,14 +207,5 @@ export class OtpService {
       data: { consumedAt: new Date(), attempts: 0 },
     });
     if (consumed.count !== 1) throw GENERIC_INVALID();
-
-    const user = await this.findOrCreateUser(phone);
-    if (user.status !== 'ACTIVE') throw forbidden('account_blocked', 'تم إيقاف الحساب، تواصلي مع الدعم');
-
-    const tokens = await this.tokens.startSession('user', user.id, client);
-    return {
-      ...tokens,
-      user: { id: user.id, role: user.role, firstName: user.firstName, needsProfile: !user.firstName },
-    };
   }
 }

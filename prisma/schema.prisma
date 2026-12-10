@@ -35,6 +35,11 @@ model User {
   lastName       String?
   cityId         String?
   role           UserRole   @default(CUSTOMER)
+  /// «دخول الخبيرة» with phone + password (argon2id). Set when she applies as an expert or via «نسيت كلمة المرور».
+  passwordHash   String?
+  /// Failed password sign-ins in a row; reaching the limit locks password sign-in until passwordLockedUntil.
+  passwordFailures    Int       @default(0)
+  passwordLockedUntil DateTime?
   status         UserStatus @default(ACTIVE)
   /// Halalas. Customers: refunds/credit. Experts: earnings available to withdraw.
   walletBalance  Int        @default(0)

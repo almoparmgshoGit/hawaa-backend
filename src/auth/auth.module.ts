@@ -7,13 +7,14 @@ import { AuthGuard } from './auth.guard.js';
 import { AuthenticaClient } from './authentica.client.js';
 import { TaqnyatClient } from './taqnyat.client.js';
 import { OtpService } from './otp.service.js';
+import { PasswordLoginService } from './password-login.service.js';
 import { SmsService } from './sms.service.js';
 import { TokensService } from './tokens.service.js';
 
 @Global()
 @Module({
   controllers: [AuthController, AdminAuthController],
-  providers: [TokensService, OtpService, SmsService, AuthenticaClient, TaqnyatClient, AdminAuthService, AdminPasswordResetService, AuthGuard],
+  providers: [TokensService, OtpService, PasswordLoginService, SmsService, AuthenticaClient, TaqnyatClient, AdminAuthService, AdminPasswordResetService, AuthGuard],
   exports: [TokensService, AuthGuard, SmsService],
 })
 export class AuthModule {}

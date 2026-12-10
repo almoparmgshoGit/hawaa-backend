@@ -84,6 +84,7 @@ export class AccountDeletionService {
           firstName: null,
           lastName: null,
           cityId: null,
+          passwordHash: null,
           status: 'BLOCKED',
           deletedAt: now,
           walletBalance: 0,

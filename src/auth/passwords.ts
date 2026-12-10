@@ -31,3 +31,11 @@ export const strongPassword = z
   .max(128)
   .refine((p) => /\p{L}/u.test(p) && /\d/.test(p), 'يجب أن تحتوي على حروف وأرقام')
   .refine((p) => !COMMON.some((c) => p.toLowerCase().includes(c)), 'كلمة المرور سهلة التخمين');
+
+/** Expert sign-in password (app): 8–128 chars, letters + digits, not a common one. Matches the app's isStrongPassword. */
+export const userPassword = z
+  .string()
+  .min(8, 'كلمة المرور يجب أن تكون 8 أحرف على الأقل')
+  .max(128)
+  .refine((p) => /\p{L}/u.test(p) && /\d/.test(p), 'يجب أن تحتوي على حروف وأرقام')
+  .refine((p) => !COMMON.some((c) => p.toLowerCase().includes(c)), 'كلمة المرور سهلة التخمين');

@@ -80,6 +80,9 @@ export const limits = Object.freeze({
   otpMaxAttempts: 5,
   /** Failed OTP verifications across challenges before the phone is locked for an hour. */
   otpMaxFailuresPerHour: 10,
+  /** Expert phone + password sign-in: failures in a row before it locks, and for how long (the SMS code still works). */
+  userMaxFailedLogins: 5,
+  userLockMinutes: 15,
   adminMaxFailedLogins: 5,
   adminLockMinutes: 15,
   /** «نسيت كلمة المرور» by SMS: code lifetime, tries per code, codes per account per hour, resend cooldown. */

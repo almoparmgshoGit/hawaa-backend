@@ -299,6 +299,8 @@ model PlatformSettings {
   // ── Platform & support (بيانات المنصة والدعم) — public through GET /app-config ──
   platformName              String  @default("حواء")
   supportHours              String  @default("9 ص – 11 م")
+  /// «عن حواء» in the app (حسابي › عن حواء). Empty → the app shows its built-in text.
+  aboutText                 String  @default("")
   /// Latest app version; older apps are asked to update.
   appVersion                String  @default("1.0.0")
   paymentMadaEnabled        Boolean @default(true)

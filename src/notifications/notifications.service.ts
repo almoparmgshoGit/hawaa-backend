@@ -648,7 +648,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
           userId: c.customerId,
           tpl: 'complaint_reply.customer',
           vars: { subject: c.subject.slice(0, 60), reply: text.slice(0, 180) },
-          link: links.support,
+          link: links.ticket(complaintId),
           dedupeKey: `complaint:${complaintId}:${Date.now()}`,
         },
       ]);

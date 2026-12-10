@@ -24,6 +24,7 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { UsersModule } from './users/users.controller.js';
 import { WalletModule } from './wallet/wallet.module.js';
 import { AdminModule } from './admin/admin.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
 
 @Controller('health')
@@ -60,6 +61,7 @@ class HealthController {
     RefundsModule,
     AssistantModule,
     AdminModule,
+    RealtimeModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -63,6 +63,7 @@ export const links = {
   join: 'hawaa://join',
   /** "أكملي بياناتك" screen for a request sent back for changes. */
   joinFix: (requestId: string) => `hawaa://join/fix/${requestId}`,
-  /** The app has no complaints screen yet → the reply text is in the notification body, the link opens support. */
   support: 'hawaa://support',
+  /** A support ticket's conversation (المساعدة والدعم › تذاكري). */
+  ticket: (complaintId: string) => `hawaa://support/tickets/${complaintId}`,
 };

@@ -7,6 +7,7 @@ import { conflict, notFound } from '../common/errors.js';
 import { longText, pagination, paginate, text, uuid } from '../common/schemas.js';
 import { AdminAlertsService } from '../notifications/admin-alerts.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 
 const createBody = z.strictObject({ subject: text(100), bookingId: uuid.optional(), message: longText(2000) });
 const messageBody = z.strictObject({ text: longText(2000) });
@@ -19,6 +20,7 @@ export class ComplaintsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly adminAlerts: AdminAlertsService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -37,13 +39,15 @@ export class ComplaintsController {
       },
       select: SUMMARY,
     });
+    this.realtime.complaintChanged(complaint.id, 'new');
     this.adminAlerts.fire('complaintNew', async () => {
       const c = await this.prisma.complaint.findUniqueOrThrow({
         where: { id: complaint.id },
-        select: { id: true, subject: true, customer: { select: { firstName: true, lastName: true } } },
+        select: { id: true, subject: true, customer: { select: { firstName: true, lastName: true, role: true } } },
       });
-      const who = [c.customer.firstName, c.customer.lastName].filter(Boolean).join(' ') || 'عميلة';
-      return [{ kind: 'complaint_new', title: `شكوى جديدة: ${c.subject}`, body: `${who} — ${body.message}`, href: `/complaints?status=open&c=${c.id}`, dedupeKey: `complaint_new:${c.id}` }];
+      const expert = c.customer.role === 'EXPERT';
+      const who = [c.customer.firstName, c.customer.lastName].filter(Boolean).join(' ') || (expert ? 'خبيرة' : 'عميلة');
+      return [{ kind: 'complaint_new', title: `${expert ? 'تذكرة دعم من خبيرة' : 'شكوى جديدة'}: ${c.subject}`, body: `${who} — ${body.message}`, href: `/complaints?status=open&c=${c.id}`, dedupeKey: `complaint_new:${c.id}` }];
     });
     return complaint;
   }
@@ -89,10 +93,11 @@ export class ComplaintsController {
       }),
       this.prisma.complaint.update({ where: { id }, data: { updatedAt: new Date() }, select: { id: true } }),
     ]);
+    this.realtime.complaintChanged(id, 'message');
     this.adminAlerts.fire('complaintMessage', async () => {
-      const c = await this.prisma.complaint.findUniqueOrThrow({ where: { id }, select: { subject: true, status: true } });
+      const c = await this.prisma.complaint.findUniqueOrThrow({ where: { id }, select: { subject: true, status: true, customer: { select: { role: true } } } });
       const tab = c.status === 'OPEN' ? 'open' : 'inProgress';
-      return [{ kind: 'complaint_message', title: `رد جديد من العميلة: ${c.subject}`, body: body.text, href: `/complaints?status=${tab}&c=${id}`, dedupeKey: `complaint_msg:${message.id}` }];
+      return [{ kind: 'complaint_message', title: `رد جديد من ${c.customer.role === 'EXPERT' ? 'الخبيرة' : 'العميلة'}: ${c.subject}`, body: body.text, href: `/complaints?status=${tab}&c=${id}`, dedupeKey: `complaint_msg:${message.id}` }];
     });
     return message;
   }

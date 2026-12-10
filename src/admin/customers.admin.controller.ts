@@ -17,6 +17,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { riyadhToUtc, utcToRiyadh } from '../common/time.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeService } from '../realtime/realtime.service.js';
 
 /** UI statuses: "new" = active & registered this month (Riyadh), "active" = active & older, "blocked". */
 const customerStatus = z.enum(['active', 'new', 'blocked']);
@@ -374,6 +375,7 @@ export class AdminComplaintsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   @Get()
@@ -396,7 +398,7 @@ export class AdminComplaintsController {
           assignedAt: true,
           firstResponseAt: true,
           assignedTo: ASSIGNEE,
-          customer: { select: { id: true, phone: true, firstName: true, lastName: true } },
+          customer: { select: { id: true, phone: true, firstName: true, lastName: true, role: true } },
           booking: COMPLAINT_BOOKING,
           _count: { select: { messages: true } },
         },
@@ -465,7 +467,7 @@ export class AdminComplaintsController {
         assignedAt: true,
         firstResponseAt: true,
         assignedTo: ASSIGNEE,
-        customer: { select: { id: true, phone: true, firstName: true, lastName: true } },
+        customer: { select: { id: true, phone: true, firstName: true, lastName: true, role: true } },
         booking: COMPLAINT_BOOKING,
         messages: { orderBy: { createdAt: 'asc' }, select: { id: true, fromKind: true, text: true, createdAt: true } },
       },
@@ -483,8 +485,8 @@ export class AdminComplaintsController {
     @ClientInfo() client: ClientInfo,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const exists = await tx.complaint.count({ where: { id } });
-      if (!exists) throw notFound();
+      const complaint = await tx.complaint.findUnique({ where: { id }, select: { customerId: true } });
+      if (!complaint) throw notFound();
       const msg = await tx.complaintMessage.create({
         data: { complaintId: id, fromKind: 'admin', fromId: admin.id, text: body.text },
         select: { id: true, fromKind: true, text: true, createdAt: true },
@@ -494,9 +496,11 @@ export class AdminComplaintsController {
       await tx.complaint.updateMany({ where: { id, firstResponseAt: null }, data: { firstResponseAt: new Date() } });
       await tx.complaint.updateMany({ where: { id, assignedToId: null }, data: { assignedToId: admin.id, assignedAt: new Date() } });
       await this.audit.log(admin, { action: 'complaint_reply', area: 'complaints', targetType: 'complaint', targetId: id, ip: client.ip }, tx);
-      return msg;
-        }).then((msg) => {
+      return { msg, customerId: complaint.customerId };
+    }).then(({ msg, customerId }) => {
       this.notifications.complaintReplied(id, body.text);
+      this.realtime.ticketChanged(customerId, id);
+      this.realtime.complaintChanged(id, 'message');
       return msg;
     });
   }
@@ -525,6 +529,9 @@ export class AdminComplaintsController {
         tx,
       );
       return tx.complaint.findUniqueOrThrow({ where: { id }, select: { id: true, assignedAt: true, assignedTo: ASSIGNEE } });
+    }).then((r) => {
+      this.realtime.complaintChanged(id, 'assigned');
+      return r;
     });
   }
 
@@ -540,7 +547,12 @@ export class AdminComplaintsController {
       const res = await tx.complaint.updateMany({ where: { id }, data: { status: body.status } });
       if (res.count !== 1) throw notFound();
       await this.audit.log(admin, { action: 'complaint_status', area: 'complaints', targetType: 'complaint', targetId: id, meta: { status: body.status }, ip: client.ip }, tx);
-      return { id, status: body.status };
+      const { customerId } = await tx.complaint.findUniqueOrThrow({ where: { id }, select: { customerId: true } });
+      return { id, status: body.status, customerId };
+    }).then(({ customerId, ...r }) => {
+      this.realtime.ticketChanged(customerId, id);
+      this.realtime.complaintChanged(id, 'status');
+      return r;
     });
   }
 }

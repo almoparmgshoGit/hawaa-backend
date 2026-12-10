@@ -55,6 +55,8 @@ export class AppConfigController {
       /** International digits for wa.me (05xxxxxxxx → 9665xxxxxxxx), or '' when not set. */
       supportWhatsapp: s.supportWhatsapp ? `966${s.supportWhatsapp.slice(1)}` : '',
       supportHours: s.supportHours,
+      /** «عن حواء» (empty → the app's built-in text). */
+      aboutText: s.aboutText,
       latestVersion: s.appVersion,
       maintenanceMode: s.maintenanceMode,
       acceptExpertApplications: s.acceptExpertApplications,

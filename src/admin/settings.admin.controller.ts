@@ -130,6 +130,7 @@ const settingsUpdate = z
     expertWarnAfter: int(1, 10),
     platformName: z.string().trim().min(1).max(40),
     supportHours: z.string().trim().max(60),
+    aboutText: z.string().trim().max(2000),
     appVersion: z.string().trim().regex(/^\d{1,3}\.\d{1,3}\.\d{1,3}$/),
     paymentMadaEnabled: z.boolean(),
     paymentApplePayEnabled: z.boolean(),

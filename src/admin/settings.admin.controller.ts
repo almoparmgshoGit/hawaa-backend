@@ -145,6 +145,8 @@ const settingsUpdate = z
     // الخرائط
     mapProvider: z.enum(['google', 'osm', 'mapbox', 'none']),
     mapboxToken: z.union([z.string().trim().regex(/^pk\.[\w.-]{20,400}$/, 'مفتاح Mapbox العام يبدأ بـ pk.'), z.literal('')]),
+    googleMapsAndroidKey: z.union([z.string().trim().regex(/^AIza[\w-]{30,60}$/, 'مفتاح Google يبدأ بـ AIza'), z.literal('')]),
+    googleMapsIosKey: z.union([z.string().trim().regex(/^AIza[\w-]{30,60}$/, 'مفتاح Google يبدأ بـ AIza'), z.literal('')]),
     mapboxStyleUrl: z.string().trim().regex(/^mapbox:\/\/styles\/[\w.-]+\/[\w.-]+$/, 'الصيغة: mapbox://styles/<user>/<style>'),
   })
   .partial();

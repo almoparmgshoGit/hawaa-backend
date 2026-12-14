@@ -351,6 +351,11 @@ model PlatformSettings {
   /// Mapbox PUBLIC token (pk.…) — it is sent to the app anyway.
   mapboxToken    String @default("")
   mapboxStyleUrl String @default("mapbox://styles/mapbox/streets-v12")
+  /// Google Maps SDK keys (AIza…). Android needs one for ANY map; iOS uses Google only when set (else Apple Maps).
+  /// Native SDKs read them at app start, so the app build pulls them from GET /app-config/maps-keys — a changed key
+  /// reaches phones with the next build. Not secret (they ship inside the app); restrict them by package / bundle id.
+  googleMapsAndroidKey String @default("")
+  googleMapsIosKey     String @default("")
 
   // ── Loyalty points (النقاط والمكافآت) ──
   /// How points are EARNED is defined by the admin as EarnRule rows; these are the redeem-side rules.

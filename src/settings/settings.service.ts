@@ -1,6 +1,6 @@
 import { Controller, Get, Global, Injectable, Module } from '@nestjs/common';
 
-import { GuestApi } from '../common/auth-context.js';
+import { GuestApi, Public } from '../common/auth-context.js';
 
 import type { PlatformSettings } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -39,6 +39,17 @@ export class AppConfigController {
     const row = await this.prisma.aiConfigVersion.findFirst({ orderBy: { createdAt: 'desc' }, select: { config: true } });
     const c = row ? readConfig(row.config) : DEFAULT_CONFIG;
     return { name: c.name, greeting: c.greeting, chips: c.chips };
+  }
+
+  /**
+   * Google Maps keys for the APP BUILD (app.config.js reads them while building — native SDKs need them at start).
+   * Public on purpose: the same keys ship inside every app; they are restricted to Hawaa's package in Google Cloud.
+   */
+  @Public()
+  @Get('maps-keys')
+  async mapsKeys() {
+    const s = await this.settings.get();
+    return { android: s.googleMapsAndroidKey, ios: s.googleMapsIosKey };
   }
 
   @GuestApi()

@@ -46,6 +46,8 @@ const adminProfileBody = z
     experience: experienceYears.nullable().optional(),
     serviceCityIds: serviceCityIds.optional(),
     socialUrl: socialUrl.nullable().optional(),
+    /** Her profile photo (uploaded with POST /admin/files/avatar). The expert app can't change it. */
+    avatarFileId: uuid.nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to update');
 
@@ -261,12 +263,12 @@ export class AdminExpertsController {
         take: 50,
         select: { id: true, kind: true, text: true, adminId: true, createdAt: true },
       }),
-      // معرض الأعمال — her portfolio uploads (public files), newest first.
+      // معرض الأعمال — her portfolio uploads (any review status), newest first.
       this.prisma.storedFile.findMany({
         where: { ownerId: id, kind: 'PORTFOLIO' },
         orderBy: { createdAt: 'desc' },
         take: 60,
-        select: { id: true, createdAt: true },
+        select: { id: true, createdAt: true, reviewStatus: true, rejectReason: true },
       }),
     ]);
     const authorIds = [...new Set(notes.map((n) => n.adminId).filter((x): x is string => !!x))];
@@ -280,7 +282,7 @@ export class AdminExpertsController {
       stats: { completed: expert.completedCount, cancelled, upcoming, total },
       earningsHalalas: earnings._sum.amountHalalas ?? 0,
       portfolioCount: portfolio,
-      portfolio: photos.map((f) => ({ fileId: f.id, createdAt: f.createdAt })),
+      portfolio: photos.map((f) => ({ fileId: f.id, createdAt: f.createdAt, status: f.reviewStatus ?? 'APPROVED', rejectReason: f.rejectReason })),
       notes: notes.map(({ adminId, ...n }) => ({ ...n, by: authors.find((a) => a.id === adminId)?.name ?? null })),
     };
   }
@@ -323,9 +325,16 @@ export class AdminExpertsController {
     return this.prisma.$transaction(async (tx) => {
       const prev = await tx.expertProfile.findUnique({
         where: { userId: id },
-        select: { displayName: true, bio: true, experience: true, serviceCityIds: true, socialUrl: true },
+        select: { displayName: true, bio: true, experience: true, serviceCityIds: true, socialUrl: true, avatarFileId: true },
       });
       if (!prev) throw notFound();
+      // Only a public profile photo an admin uploaded (or one she uploaded herself earlier).
+      if (input.avatarFileId) {
+        const ok = await tx.storedFile.count({
+          where: { id: input.avatarFileId, kind: 'AVATAR', isPublic: true, OR: [{ adminId: { not: null } }, { ownerId: id }] },
+        });
+        if (!ok) throw notFound('file_not_found', 'الملف غير موجود');
+      }
       const { serviceCityIds: cities, ...body } = input;
       const cityData = cities ? cityFields(cities) : undefined;
       if (cityData && (await tx.city.count({ where: { id: { in: cityData.serviceCityIds } } })) !== cityData.serviceCityIds.length) {
@@ -334,7 +343,7 @@ export class AdminExpertsController {
       const next = await tx.expertProfile.update({
         where: { userId: id },
         data: { ...body, ...cityData },
-        select: { userId: true, displayName: true, bio: true, experience: true, serviceCityId: true, serviceCityIds: true, socialUrl: true },
+        select: { userId: true, displayName: true, bio: true, experience: true, serviceCityId: true, serviceCityIds: true, socialUrl: true, avatarFileId: true },
       });
       const changes = Object.fromEntries(
         (Object.keys(input) as (keyof typeof input)[]).map((k) => [k, { from: prev[k] ?? null, to: next[k] ?? null }]),

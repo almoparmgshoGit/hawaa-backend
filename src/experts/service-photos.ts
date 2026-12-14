@@ -3,6 +3,9 @@ import type { Prisma } from '../generated/prisma/client.js';
 /** Only approved work photos reach customers (requirements §10: files reviewed before publishing). */
 export const PUBLIC_PHOTO = { status: 'APPROVED' } satisfies Prisma.ServicePhotoWhereInput;
 
+/** معرض الأعمال: only approved portfolio uploads reach customers. */
+export const PUBLIC_PORTFOLIO = { kind: 'PORTFOLIO', reviewStatus: 'APPROVED' } satisfies Prisma.StoredFileWhereInput;
+
 /** Photo fields the expert (and admin) see, so the app can show «بانتظار المراجعة» / «مرفوضة». */
 export const PHOTO_REVIEW_SELECT = { fileId: true, status: true, rejectReason: true } satisfies Prisma.ServicePhotoSelect;
 

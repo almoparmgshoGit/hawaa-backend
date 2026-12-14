@@ -63,16 +63,10 @@ export class ExpertsController {
 export { cityFields, experienceYears, serviceCityIds } from './expert-fields.js';
 import { experienceYears, serviceCityIds } from './expert-fields.js';
 
+// Her page data (name, bio, experience, cities, social link) and profile photo are set by the admins only
+// (PATCH /admin/experts/:id/profile) — the expert app can't change them.
 const profileBody = z
   .strictObject({
-    displayName: text(60).optional(),
-    bio: longText(500).nullable().optional(),
-    experience: experienceYears.nullable().optional(),
-    /** Older app builds: one city (replaces the list). */
-    serviceCityId: slug.optional(),
-    serviceCityIds: serviceCityIds.optional(),
-    avatarFileId: uuid.nullable().optional(),
-    socialUrl: socialUrl.nullable().optional(),
     // SUSPENDED is not accepted here — only admins can suspend.
     status: z.enum(['ACTIVE', 'UNAVAILABLE']).optional(),
   })

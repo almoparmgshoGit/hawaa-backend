@@ -6,7 +6,7 @@ import { coveredHours, inTimeOff, riyadhToUtc, TRAVEL_BUFFER_HOURS, travelHours,
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { PUBLIC_PHOTO } from './service-photos.js';
+import { PUBLIC_PHOTO, PUBLIC_PORTFOLIO } from './service-photos.js';
 import { notPaused } from './penalties.js';
 import { catalogVisible, liveOptions } from './service-types.js';
 
@@ -131,9 +131,11 @@ export class ExpertsService {
     });
     if (!expert) throw notFound('expert_not_found', 'الخبيرة غير موجودة');
 
-    const [breakdown, portfolioCount] = await Promise.all([
+    const [breakdown, servicePhotoCount, portfolio] = await Promise.all([
       this.prisma.review.groupBy({ by: ['rating'], where: { expertId: id, hidden: false }, _count: { _all: true } }),
       this.prisma.servicePhoto.count({ where: { ...PUBLIC_PHOTO, service: { expertId: id, deletedAt: null } } }),
+      // معرض الأعمال — her approved portfolio uploads, newest first.
+      this.prisma.storedFile.findMany({ where: { ...PUBLIC_PORTFOLIO, ownerId: id }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true } }),
     ]);
     const { userId, ratingSum, services, ...rest } = expert;
     return {
@@ -142,7 +144,9 @@ export class ExpertsService {
       rating: rating(ratingSum, expert.ratingCount),
       // index 0 = 5★ … 4 = 1★ (matches the app's ratingBreakdown)
       ratingBreakdown: [5, 4, 3, 2, 1].map((r) => breakdown.find((b) => b.rating === r)?._count._all ?? 0),
-      portfolioCount,
+      portfolioCount: servicePhotoCount + portfolio.length,
+      // Approved معرض الأعمال photos (service photos come per service in services[].photoFileIds).
+      portfolioFileIds: portfolio.map((f) => f.id),
       services: services.map(({ photos, ...s }) => ({ ...s, photoFileIds: photos.map((p) => p.fileId) })),
     };
   }

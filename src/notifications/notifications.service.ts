@@ -144,6 +144,22 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return accepted;
   }
 
+  /**
+   * «تحديث جديد» — a push (no inbox row) to every registered device of an active account, after an app release.
+   * Opening the app shows the update sheet. Returns how many pushes Expo accepted.
+   */
+  async broadcastUpdate(title: string, body: string) {
+    if (!env.PUSH_ENABLED) return 0;
+    const tokens = await this.prisma.pushToken.findMany({
+      where: { user: { status: 'ACTIVE', deletedAt: null } },
+      select: { token: true },
+    });
+    if (!tokens.length) return 0;
+    const { accepted, deadTokens } = await sendPush(tokens.map((t) => ({ to: t.token, title, body, data: { notificationId: '', link: null } })));
+    if (deadTokens.length) await this.prisma.pushToken.deleteMany({ where: { token: { in: deadTokens } } });
+    return accepted;
+  }
+
   /** Notification as SMS to active accounts (blocked / deleted ones are skipped). */
   private async text(rows: { userId: string; title: string; body: string }[]) {
     if (!rows.length) return;

@@ -87,28 +87,43 @@ export class AdminAlertsService {
     await this.prisma.adminAlert.deleteMany({ where: { createdAt: { lt: addHours(now, -KEEP_DAYS * 24) } } });
   }
 
-  /** New work photos waiting for review: one alert per expert per batch (10-minute buckets). */
+  /** New work photos (service photos and معرض الأعمال) waiting for review: one alert per expert per source per batch (10-minute buckets). */
   async scanPendingPhotos(now = new Date()) {
     const since = addHours(now, -1);
-    const rows = await this.prisma.servicePhoto.findMany({
-      where: { status: 'PENDING', createdAt: { gt: since }, service: { deletedAt: null } },
-      select: { createdAt: true, service: { select: { expertId: true, name: true, expert: { select: { displayName: true } } } } },
-      take: 500,
-    });
-    const byExpert = new Map<string, { name: string; count: number; first: Date }>();
+    const [servicePhotos, portfolio] = await Promise.all([
+      this.prisma.servicePhoto.findMany({
+        where: { status: 'PENDING', createdAt: { gt: since }, service: { deletedAt: null } },
+        select: { createdAt: true, service: { select: { expertId: true, name: true, expert: { select: { displayName: true } } } } },
+        take: 500,
+      }),
+      this.prisma.storedFile.findMany({
+        where: { kind: 'PORTFOLIO', reviewStatus: 'PENDING', createdAt: { gt: since }, owner: { expert: { isNot: null } } },
+        select: { createdAt: true, ownerId: true, owner: { select: { expert: { select: { displayName: true } } } } },
+        take: 500,
+      }),
+    ]);
+    type Row = { expertId: string; name: string; createdAt: Date; portfolio: boolean };
+    const rows: Row[] = [
+      ...servicePhotos.map((r) => ({ expertId: r.service.expertId, name: r.service.expert.displayName, createdAt: r.createdAt, portfolio: false })),
+      ...portfolio.flatMap((r) =>
+        r.ownerId && r.owner?.expert ? [{ expertId: r.ownerId, name: r.owner.expert.displayName, createdAt: r.createdAt, portfolio: true }] : [],
+      ),
+    ];
+    const groups = new Map<string, { expertId: string; portfolio: boolean; name: string; count: number; first: Date }>();
     for (const r of rows) {
-      const e = byExpert.get(r.service.expertId) ?? { name: r.service.expert.displayName, count: 0, first: r.createdAt };
+      const key = `${r.portfolio ? 'portfolio' : 'photos'}:${r.expertId}`;
+      const e = groups.get(key) ?? { expertId: r.expertId, portfolio: r.portfolio, name: r.name, count: 0, first: r.createdAt };
       e.count++;
       if (r.createdAt < e.first) e.first = r.createdAt;
-      byExpert.set(r.service.expertId, e);
+      groups.set(key, e);
     }
     await this.raise(
-      [...byExpert].map(([expertId, e]) => ({
+      [...groups].map(([key, e]) => ({
         kind: 'photos_pending' as const,
         title: 'صور أعمال بانتظار المراجعة',
-        body: `${e.name} أضافت ${e.count === 1 ? 'صورة جديدة' : `${e.count} صور جديدة`}`,
-        href: '/photos?status=PENDING',
-        dedupeKey: `photos:${expertId}:${Math.floor(e.first.getTime() / 600_000)}`,
+        body: `${e.name} أضافت ${e.count === 1 ? 'صورة جديدة' : `${e.count} صور جديدة`}${e.portfolio ? ' إلى معرض أعمالها' : ''}`,
+        href: e.portfolio ? '/photos?source=PORTFOLIO' : '/photos?status=PENDING',
+        dedupeKey: `${key}:${Math.floor(e.first.getTime() / 600_000)}`,
       })),
     );
   }

@@ -91,6 +91,15 @@ export class AdminFilesController {
     return this.files.store(file, 'BANNER', { adminId: admin.id });
   }
 
+  /** An expert's profile photo — set by the admins only (the expert app can't change it). */
+  @RequirePermissions('EXPERTS')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('avatar')
+  @UseInterceptors(uploadOne)
+  uploadAvatar(@CurrentAdmin() admin: AdminPrincipal, @UploadedFile() file: UploadedBlob | undefined) {
+    return this.files.store(file, 'AVATAR', { adminId: admin.id });
+  }
+
   /** Bank-transfer receipt (image or PDF, private) — attached to a withdrawal on approve, then readable by that expert. */
   @RequirePermissions('WITHDRAWALS')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })

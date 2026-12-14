@@ -1587,11 +1587,17 @@ model StoredFile {
   /// Public files (photos, banners) are served to anyone; private ones (certificates) only to the owner and admins.
   isPublic  Boolean
   createdAt DateTime @default(now())
+  /// PORTFOLIO only (null for other kinds): معرض الأعمال photos reach customers only after an admin approves them.
+  reviewStatus PhotoStatus?
+  rejectReason String?
+  reviewedAt   DateTime?
+  reviewedById String?      @db.Uuid
 
   owner         User?          @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   servicePhotos ServicePhoto[]
 
   @@index([ownerId])
+  @@index([reviewStatus, createdAt])
 }
 
 // ───────────── Notifications (الإشعارات والتنبيهات) ─────────────

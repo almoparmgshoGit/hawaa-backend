@@ -304,7 +304,9 @@ export class ExpertSelfService {
 
   async listPortfolio(expertId: string) {
     await this.profileOrThrow(expertId);
-    return this.files.listOwned(expertId, 'PORTFOLIO');
+    const files = await this.files.listOwned(expertId, 'PORTFOLIO');
+    // status: PENDING «بانتظار المراجعة» / REJECTED «مرفوضة» (+ reason) / APPROVED (visible to customers).
+    return files.map(({ reviewStatus, ...f }) => ({ ...f, status: reviewStatus ?? 'APPROVED' }));
   }
 
   async deletePortfolio(expertId: string, fileId: string) {

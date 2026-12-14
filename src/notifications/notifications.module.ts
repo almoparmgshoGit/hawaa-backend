@@ -1,10 +1,12 @@
-import { Body, Controller, Delete, Get, Global, HttpCode, Module, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Global, Headers, HttpCode, Logger, Module, Param, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 
-import { CurrentUser, type UserPrincipal } from '../common/auth-context.js';
+import { CurrentUser, Public, type UserPrincipal } from '../common/auth-context.js';
+import { safeEqual } from '../common/crypto.js';
+import { env } from '../config/env.js';
 import { notFound } from '../common/errors.js';
-import { uuid } from '../common/schemas.js';
+import { text, uuid } from '../common/schemas.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EXPO_TOKEN } from './expo-push.js';
 import { AdminAlertsController, AdminAlertsService } from './admin-alerts.js';
@@ -100,9 +102,45 @@ export class MeNotificationsController {
   }
 }
 
+const releaseBody = z.strictObject({ title: text(60).optional(), body: text(160).optional() });
+/** One release push at most this often (a retried script never pushes twice). */
+const RELEASE_COOLDOWN_MS = 10 * 60_000;
+
+/**
+ * Called by hawaa-app's `npm run update` right after an OTA update is published: pushes «تحديث جديد» to every
+ * device so people open the app (the update sheet takes it from there). Off unless RELEASE_PUSH_SECRET is set; the
+ * secret travels in X-Release-Key and is compared in constant time. Anything wrong looks like a 404.
+ */
+@Controller('internal')
+export class ReleasePushController {
+  private readonly logger = new Logger('ReleasePush');
+  private lastAt = 0;
+
+  constructor(private readonly notifications: NotificationsService) {}
+
+  @Public()
+  @Post('app-updated')
+  @HttpCode(202)
+  @Throttle({ default: { ttl: 60 * 60_000, limit: 5 } })
+  appUpdated(@Headers('x-release-key') key: string | undefined, @Body({ schema: releaseBody }) body: z.infer<typeof releaseBody>) {
+    const secret = env.RELEASE_PUSH_SECRET;
+    if (!secret || typeof key !== 'string' || !safeEqual(key, secret)) throw notFound();
+    if (Date.now() - this.lastAt < RELEASE_COOLDOWN_MS) return { queued: false, reason: 'cooldown' };
+    this.lastAt = Date.now();
+    const title = body.title ?? 'تحديث جديد لحواء ✨';
+    const text = body.body ?? 'افتحي التطبيق لتحصلي على آخر التحسينات';
+    // Fire-and-forget: thousands of devices shouldn't hold the request open.
+    void this.notifications
+      .broadcastUpdate(title, text)
+      .then((n) => this.logger.log(`release push accepted for ${n} devices`))
+      .catch((e: unknown) => this.logger.error(`release push failed: ${String(e)}`));
+    return { queued: true };
+  }
+}
+
 @Global()
 @Module({
-  controllers: [MeNotificationsController, AdminAlertsController],
+  controllers: [MeNotificationsController, AdminAlertsController, ReleasePushController],
   providers: [NotificationsService, AdminAlertsService],
   exports: [NotificationsService, AdminAlertsService],
 })

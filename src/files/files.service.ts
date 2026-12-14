@@ -71,7 +71,17 @@ export class FilesService implements OnModuleInit {
     await writeFile(path, file.buffer, { flag: 'wx', mode: 0o600 });
     try {
       return await this.prisma.storedFile.create({
-        data: { id, kind, mime, size: file.size, isPublic: !isDoc, ownerId: uploader.ownerId, adminId: uploader.adminId },
+        data: {
+          id,
+          kind,
+          mime,
+          size: file.size,
+          isPublic: !isDoc,
+          ownerId: uploader.ownerId,
+          adminId: uploader.adminId,
+          // معرض الأعمال: shown to customers only after an admin approves it.
+          ...(kind === 'PORTFOLIO' ? { reviewStatus: 'PENDING' as const } : {}),
+        },
         select: { id: true, kind: true, mime: true, size: true, isPublic: true, createdAt: true },
       });
     } catch (e) {
@@ -96,13 +106,16 @@ export class FilesService implements OnModuleInit {
     if (count !== unique.length) throw notFound('file_not_found', 'الملف غير موجود');
   }
 
-  /** The caller's own files of one kind, newest first (e.g. an expert's portfolio). */
+  /**
+   * The caller's own files of one kind, newest first (e.g. an expert's portfolio). `reviewStatus` / `rejectReason`
+   * let the app show «بانتظار المراجعة» / «مرفوضة» (null for unmoderated kinds).
+   */
   listOwned(ownerId: string, kind: FileKind, take = 100) {
     return this.prisma.storedFile.findMany({
       where: { ownerId, kind },
       orderBy: { createdAt: 'desc' },
       take,
-      select: { id: true, createdAt: true },
+      select: { id: true, createdAt: true, reviewStatus: true, rejectReason: true },
     });
   }
 

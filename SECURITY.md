@@ -24,6 +24,7 @@
 | الثغرة | الحماية | المكان |
 |---|---|---|
 | Broken Authentication · Missing Authorization | الـ Guard عام على كل route؛ العام لازم يتعلّم `@Public()` صراحةً | `src/auth/auth.guard.ts` |
+| وضع الزائر (Guest) | التصفّح (المدن، الأقسام، الخبيرات، البنرات، إعدادات التطبيق) يحتاج توكن: توكن زائر من `POST /auth/guest` صلاحيته 30 دقيقة (مفتاح وaud وtyp منفصلين، stateless) ومقبول على `@GuestApi()` بس، أو توكن المستخدمة/الأدمن نفسه. العام فعلاً: health، الملفات العامة، الـ webhooks، السياسات (رابط المتجر)، الدخول | `src/auth/tokens.service.ts`, `src/auth/auth.guard.ts` |
 | Brute Force · Credential Stuffing · Password Spraying | حد عام 120 طلب/دقيقة/IP + حدود أشد على routes الدخول؛ قفل حساب الأدمن 15 دقيقة بعد 5 محاولات؛ قفل الرقم ساعة بعد 10 محاولات OTP فاشلة | `src/auth/*` |
 | Account / User Enumeration | طلب الـ OTP بيرجع نفس الرد للرقم المسجّل والجديد؛ دخول الأدمن رسالة واحدة لكل الحالات + `argon2` وهمي عشان التوقيت يبقى متساوي | `otp.service.ts`, `admin-auth.service.ts` |
 | Weak Password Policy | 12–128 حرف، حروف + أرقام، رفض الكلمات الشائعة؛ `argon2id` بإعدادات OWASP | `src/auth/passwords.ts` |

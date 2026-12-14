@@ -1,10 +1,10 @@
 import { Controller, Get, Module } from '@nestjs/common';
 
-import { Public } from '../common/auth-context.js';
+import { GuestApi } from '../common/auth-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /** Public reference data for the app (no personal data). */
-@Public()
+@GuestApi()
 @Controller()
 export class CatalogController {
   constructor(private readonly prisma: PrismaService) {}

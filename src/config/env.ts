@@ -21,6 +21,8 @@ const schema = z
     DATABASE_URL: z.string().startsWith('postgresql://'),
     JWT_ACCESS_SECRET: secret('JWT_ACCESS_SECRET'),
     ADMIN_JWT_ACCESS_SECRET: secret('ADMIN_JWT_ACCESS_SECRET'),
+    /** Guest (visitor) tokens. Optional: without it a key is derived from JWT_ACCESS_SECRET (still separate from user tokens). */
+    GUEST_JWT_SECRET: secret('GUEST_JWT_SECRET').optional(),
     OTP_HMAC_SECRET: secret('OTP_HMAC_SECRET'),
     REFRESH_TOKEN_PEPPER: secret('REFRESH_TOKEN_PEPPER'),
     DATA_ENCRYPTION_KEY: z
@@ -51,6 +53,7 @@ const schema = z
     }
     const secrets = [e.JWT_ACCESS_SECRET, e.ADMIN_JWT_ACCESS_SECRET, e.OTP_HMAC_SECRET, e.REFRESH_TOKEN_PEPPER, e.PAYMENT_WEBHOOK_SECRET];
     if (e.DASHBOARD_PROXY_SECRET) secrets.push(e.DASHBOARD_PROXY_SECRET);
+    if (e.GUEST_JWT_SECRET) secrets.push(e.GUEST_JWT_SECRET);
     if (new Set(secrets).size !== secrets.length) {
       ctx.addIssue({ code: 'custom', path: ['JWT_ACCESS_SECRET'], message: 'every secret must be different' });
     }
@@ -71,6 +74,8 @@ export const isProd = env.NODE_ENV === 'production';
 export const limits = Object.freeze({
   accessTokenTtlSec: 15 * 60,
   adminAccessTokenTtlSec: 10 * 60,
+  /** Visitor (وضع الزائر) token: browsing-only routes, renewed by the app every 30 minutes. */
+  guestTokenTtlSec: 30 * 60,
   refreshTokenTtlDays: 30,
   adminRefreshTokenTtlHours: 12,
   otpTtlSec: 5 * 60,

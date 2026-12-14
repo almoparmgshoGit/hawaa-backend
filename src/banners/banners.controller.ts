@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Module, Post, Query } from '@nestjs/co
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 
-import { Public } from '../common/auth-context.js';
+import { GuestApi } from '../common/auth-context.js';
 import { slug, uuid } from '../common/schemas.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { riyadhDayDate } from './banner-rules.js';
@@ -25,7 +25,7 @@ const bannerEvents = z
   .refine((b) => b.views.length + b.clicks.length > 0, 'empty');
 
 /** Public banner feed for the apps (no personal data) and its view/click tracking. */
-@Public()
+@GuestApi()
 @Controller('banners')
 export class BannersController {
   constructor(private readonly prisma: PrismaService) {}

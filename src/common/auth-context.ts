@@ -6,17 +6,26 @@ import type { AdminPermission, UserRole } from '../generated/prisma/enums.js';
 /** Who is calling — resolved by AuthGuard from the token AND the database, never from token claims alone. */
 export type UserPrincipal = { kind: 'user'; id: string; role: UserRole; sessionId: string };
 export type AdminPrincipal = { kind: 'admin'; id: string; roleId: string; permissions: AdminPermission[]; sessionId: string };
-export type Principal = UserPrincipal | AdminPrincipal;
+/** A visitor (وضع الزائر) — only ever set on @GuestApi() routes. */
+export type GuestPrincipal = { kind: 'guest'; id: string };
+export type Principal = UserPrincipal | AdminPrincipal | GuestPrincipal;
 
 export type AuthedRequest = Request & { principal?: Principal; requestId: string };
 
 export const IS_PUBLIC = 'auth:public';
+export const IS_GUEST = 'auth:guest';
 export const AUDIENCE = 'auth:audience';
 export const ROLES = 'auth:roles';
 export const PERMISSIONS = 'auth:permissions';
 
 /** No authentication required. Everything else is authenticated by default (Missing Authorization). */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+/**
+ * Browsing data for visitors (وضع الزائر): needs a token — a 30-minute guest token (POST /auth/guest), or a signed-in
+ * user's / admin's own token. No personal data may be served from these routes.
+ */
+export const GuestApi = () => SetMetadata(IS_GUEST, true);
 
 /** Controller for the admin dashboard: only admin-audience tokens are accepted. */
 export const AdminApi = () => SetMetadata(AUDIENCE, 'admin');

@@ -1,6 +1,6 @@
 import { Controller, Get, Global, Injectable, Module } from '@nestjs/common';
 
-import { Public } from '../common/auth-context.js';
+import { GuestApi } from '../common/auth-context.js';
 
 import type { PlatformSettings } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -41,7 +41,7 @@ export class AppConfigController {
     return { name: c.name, greeting: c.greeting, chips: c.chips };
   }
 
-  @Public()
+  @GuestApi()
   @Get()
   async get() {
     const s = await this.settings.get();
@@ -60,6 +60,16 @@ export class AppConfigController {
       latestVersion: s.appVersion,
       maintenanceMode: s.maintenanceMode,
       acceptExpertApplications: s.acceptExpertApplications,
+      /**
+       * «جربي مجاناً» on the join screen: the commission exemptions every newly approved expert gets (dashboard ›
+       * الإعدادات › عروض الإعفاء من العمولة, active + «للحسابات الجديدة»), in the order they're granted. Only the
+       * length is public — no names or ids. Empty → the app hides the block.
+       */
+      newExpertOffers: await this.prisma.commissionExemptionOffer.findMany({
+        where: { active: true, forNewExperts: true },
+        orderBy: { createdAt: 'asc' },
+        select: { limitKind: true, limitValue: true },
+      }),
       /** Offered at checkout: switched on AND payable (HyperPay entity set, or development without HyperPay). */
       payments: availablePayMethods(s),
     };

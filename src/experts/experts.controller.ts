@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 
-import { CurrentUser, Public, Roles, type UserPrincipal } from '../common/auth-context.js';
+import { CurrentUser, GuestApi, Roles, type UserPrincipal } from '../common/auth-context.js';
 import { dateKey, halalas, longText, pagination, slotKey, slug, socialUrl, text, uuid } from '../common/schemas.js';
 import { ExpertSelfService } from './expert-self.service.js';
 import { ExpertsService } from './experts.service.js';
@@ -27,7 +27,7 @@ const availableDaysQuery = z.strictObject({
   holdId: uuid.optional(),
 });
 
-@Public()
+@GuestApi()
 @Controller('experts')
 export class ExpertsController {
   constructor(private readonly experts: ExpertsService) {}

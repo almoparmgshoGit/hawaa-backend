@@ -5,6 +5,7 @@ import { Reflector } from '@nestjs/core';
 import {
   AUDIENCE,
   type AuthedRequest,
+  IS_GUEST,
   IS_PUBLIC,
   PERMISSIONS,
   ROLES,
@@ -20,6 +21,7 @@ import { type Audience, TokensService } from './tokens.service.js';
  *  2. Signature + claims verified for the route's audience (app vs admin).
  *  3. Session looked up in the DB: revoked / expired sessions and blocked accounts fail immediately (real logout & revocation).
  *  4. Role / permissions come from the DATABASE, not from token claims (no role-claim tampering, instant demotion).
+ *  5. @GuestApi() routes (browsing) also take a 30-minute visitor token — and nothing else does.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -34,11 +36,21 @@ export class AuthGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
 
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
-    const audience: Audience = this.reflector.getAllAndOverride<Audience>(AUDIENCE, targets) ?? 'user';
+    let audience: Audience = this.reflector.getAllAndOverride<Audience>(AUDIENCE, targets) ?? 'user';
 
     const header = req.get('authorization');
     const match = header?.match(/^Bearer ([^\s]+)$/);
     if (!match) throw unauthorized();
+
+    // Browsing routes (وضع الزائر): a guest token is enough; otherwise the caller's own user/admin token (checked fully below).
+    if (this.reflector.getAllAndOverride<boolean>(IS_GUEST, targets)) {
+      const guest = await this.tokens.verifyGuest(match[1]);
+      if (guest) {
+        req.principal = { kind: 'guest', id: guest.guestId };
+        return true;
+      }
+      if (!(await this.tokens.verifyAccess('user', match[1]))) audience = 'admin';
+    }
     const claims = await this.tokens.verifyAccess(audience, match[1]);
     if (!claims) throw unauthorized('invalid_token', 'انتهت الجلسة، سجّلي الدخول مجدداً');
 

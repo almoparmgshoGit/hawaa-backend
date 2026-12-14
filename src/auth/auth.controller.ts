@@ -37,6 +37,18 @@ export class AuthController {
     private readonly passwords: PasswordLoginService,
   ) {}
 
+  /**
+   * وضع الزائر: a short-lived visitor token for the browsing routes (@GuestApi). The app gets one on start and a new one
+   * before it expires (30 min). Per-IP limit so tokens can't be farmed.
+   */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('guest')
+  @HttpCode(200)
+  guest() {
+    return this.tokens.issueGuest();
+  }
+
   /** «دخول الخبيرة» — phone + password. */
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })

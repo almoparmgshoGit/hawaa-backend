@@ -17,7 +17,20 @@ const AUDIENCES = {
   admin: { aud: 'hawaa-admin', key: new TextEncoder().encode(env.ADMIN_JWT_ACCESS_SECRET), ttl: limits.adminAccessTokenTtlSec },
 } as const;
 
-export type TokenPair = { accessToken: string; accessTokenExpiresIn: number; refreshToken: string; refreshTokenExpiresAt: string };
+/**
+ * Visitor tokens (وضع الزائر): own key, aud and typ — never valid as a user/admin token and vice versa. Stateless
+ * (no session row per visitor), short-lived, and accepted ONLY on @GuestApi() browsing routes.
+ */
+const GUEST = {
+  aud: 'hawaa-guest',
+  typ: 'guest+jwt',
+  key: new TextEncoder().encode(env.GUEST_JWT_SECRET ?? hmac(env.JWT_ACCESS_SECRET, 'hawaa-guest-token-key-v1')),
+  ttl: limits.guestTokenTtlSec,
+} as const;
+
+export type GuestToken = { guestToken: string; expiresIn: number };
+
+export type TokenPair ={ accessToken: string; accessTokenExpiresIn: number; refreshToken: string; refreshTokenExpiresAt: string };
 
 /**
  * Access tokens: short-lived JWT, HS256 only, with typ/iss/aud/sub/sid/exp/iat/jti all required.
@@ -68,6 +81,41 @@ export class TokensService {
       });
       if (typeof payload.sub !== 'string' || typeof payload.sid !== 'string') return null;
       return { subject: payload.sub, sessionId: payload.sid };
+    } catch (e) {
+      if (!(e instanceof joseErrors.JOSEError)) throw e;
+      return null;
+    }
+  }
+
+  /** A fresh visitor token (random visitor id). The app asks again before it expires. */
+  async issueGuest(): Promise<GuestToken> {
+    const guestToken = await new SignJWT({})
+      .setProtectedHeader({ alg: 'HS256', typ: GUEST.typ })
+      .setIssuer(ISSUER)
+      .setAudience(GUEST.aud)
+      .setSubject(`guest_${randomToken().slice(0, 16)}`)
+      .setIssuedAt()
+      .setNotBefore('0s')
+      .setExpirationTime(`${GUEST.ttl}s`)
+      .setJti(randomToken().slice(0, 22))
+      .sign(GUEST.key);
+    return { guestToken, expiresIn: GUEST.ttl };
+  }
+
+  /** Visitor id for a valid, unexpired guest token; null otherwise. */
+  async verifyGuest(token: string) {
+    if (token.length > 1024 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) return null;
+    try {
+      const { payload } = await jwtVerify(token, GUEST.key, {
+        algorithms: ['HS256'],
+        issuer: ISSUER,
+        audience: GUEST.aud,
+        typ: GUEST.typ,
+        clockTolerance: 30,
+        maxTokenAge: GUEST.ttl + 30,
+        requiredClaims: ['sub', 'iat', 'exp', 'nbf', 'jti'],
+      });
+      return typeof payload.sub === 'string' && payload.sub.startsWith('guest_') ? { guestId: payload.sub } : null;
     } catch (e) {
       if (!(e instanceof joseErrors.JOSEError)) throw e;
       return null;

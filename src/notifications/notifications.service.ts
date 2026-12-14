@@ -788,7 +788,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   /** Who a campaign reaches (active accounts only). */
   audienceWhere(audience: Audience, cityIds: string[], includeExperts: boolean): Prisma.UserWhereInput {
     const city = cityIds.length ? { in: cityIds } : undefined;
-    const experts: Prisma.UserWhereInput = { role: 'EXPERT', status: 'ACTIVE', ...(city ? { expert: { serviceCityId: city } } : {}) };
+    const experts: Prisma.UserWhereInput = { role: 'EXPERT', status: 'ACTIVE', ...(cityIds.length ? { expert: { serviceCityIds: { hasSome: cityIds } } } : {}) };
     if (audience === 'experts') return experts;
     const customers: Prisma.UserWhereInput = {
       role: 'CUSTOMER',

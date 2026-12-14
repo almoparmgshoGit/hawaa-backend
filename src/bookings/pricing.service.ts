@@ -158,10 +158,10 @@ export class PricingService {
         ...catalogVisible(), // a service still waiting for its تصنيف can't be booked
         expert: { status: 'ACTIVE', user: { status: 'ACTIVE', role: 'EXPERT' }, ...notPaused() },
       },
-      include: { options: { where: liveOptions() }, expert: { select: { displayName: true, serviceCityId: true } } },
+      include: { options: { where: liveOptions() }, expert: { select: { displayName: true, serviceCityIds: true } } },
     });
     if (!service) throw badRequest('service_unavailable', 'الخدمة غير متاحة');
-    if (service.expert.serviceCityId && service.expert.serviceCityId !== cityId) {
+    if (service.expert.serviceCityIds.length && !service.expert.serviceCityIds.includes(cityId)) {
       throw badRequest('expert_not_in_city', 'الخبيرة لا تقدم خدماتها في هذه المدينة');
     }
 

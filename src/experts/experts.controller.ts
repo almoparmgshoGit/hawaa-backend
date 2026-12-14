@@ -60,15 +60,17 @@ export class ExpertsController {
 
 // ── Logged-in expert ──────────────────────────────────────────
 
-const EXPERIENCE = ['أقل من سنة', '1 - 3 سنوات', '3 - 5 سنوات', '5 - 10 سنوات', 'أكثر من 10 سنوات'] as const;
-export const experienceYears = z.enum(EXPERIENCE);
+export { cityFields, experienceYears, serviceCityIds } from './expert-fields.js';
+import { experienceYears, serviceCityIds } from './expert-fields.js';
 
 const profileBody = z
   .strictObject({
     displayName: text(60).optional(),
     bio: longText(500).nullable().optional(),
     experience: experienceYears.nullable().optional(),
+    /** Older app builds: one city (replaces the list). */
     serviceCityId: slug.optional(),
+    serviceCityIds: serviceCityIds.optional(),
     avatarFileId: uuid.nullable().optional(),
     socialUrl: socialUrl.nullable().optional(),
     // SUSPENDED is not accepted here — only admins can suspend.

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { CurrentUser, Roles, type UserPrincipal } from '../common/auth-context.js';
 import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
 import { latitude, longitude, slug, socialUrl, text, uuid } from '../common/schemas.js';
-import { experienceYears } from '../experts/experts.controller.js';
+import { cityFields, experienceYears, serviceCityIds } from '../experts/expert-fields.js';
 import { FilesModule } from '../files/files.module.js';
 import { FilesService } from '../files/files.service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -17,13 +17,16 @@ import { isJoinField, JOIN_FIELD_KEYS } from './join-fields.js';
 
 const joinBody = z.strictObject({
   cityId: slug,
-  address: text(200),
+  /** الحي — no longer asked for (older app builds still send it). */
+  address: text(200).optional(),
   latitude: latitude.optional(),
   longitude: longitude.optional(),
   pageName: text(60),
   experience: experienceYears,
   categories: z.array(slug).min(1).max(2),
-  serviceCityId: slug,
+  /** Older app builds: one city. Newer ones send serviceCityIds (one of the two is required). */
+  serviceCityId: slug.optional(),
+  serviceCityIds: serviceCityIds.optional(),
   socialUrl,
   socialUrl2: socialUrl.optional(),
   logoFileId: uuid.optional(),
@@ -48,6 +51,7 @@ const JOIN_SELECT = {
   experience: true,
   categories: true,
   serviceCityId: true,
+  serviceCityIds: true,
   socialUrl: true,
   socialUrl2: true,
   logoFileId: true,
@@ -83,13 +87,17 @@ export class JoinController {
       throw forbidden('applications_closed', 'استقبال طلبات الانضمام متوقف حالياً');
     }
     const categories = [...new Set(body.categories)];
-    await this.assertRefs(user.id, { ...body, categories });
+    const { serviceCityId, serviceCityIds: cityIds, address, ...rest } = body;
+    const cities = cityIds ?? (serviceCityId ? [serviceCityId] : []);
+    if (!cities.length) throw badRequest('missing_field', 'اختاري مدينة واحدة على الأقل لتقديم الخدمة');
+    const data = { ...rest, ...cityFields(cities), address: address ?? '', categories };
+    await this.assertRefs(user.id, data);
 
     const passwordHash = password ? await hashPassword(password) : undefined;
     try {
       const created = await this.prisma.$transaction(async (tx) => {
         // pendingKey is unique → a second pending request for the same user fails even under concurrency.
-        const req = await tx.joinRequest.create({ data: { ...body, categories, userId: user.id, pendingKey: user.id }, select: JOIN_SELECT });
+        const req = await tx.joinRequest.create({ data: { ...data, userId: user.id, pendingKey: user.id }, select: JOIN_SELECT });
         if (passwordHash) {
           await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordFailures: 0, passwordLockedUntil: null } });
         }
@@ -124,8 +132,11 @@ export class JoinController {
   async resubmit(
     @Param('id', { schema: uuid }) id: string,
     @CurrentUser() user: UserPrincipal,
-    @Body({ schema: resubmitBody }) body: z.infer<typeof resubmitBody>,
+    @Body({ schema: resubmitBody }) input: z.infer<typeof resubmitBody>,
   ) {
+    // One city (older app builds) → the list; both columns are written below.
+    const { serviceCityId, ...body } = input;
+    if (serviceCityId && !body.serviceCityIds) body.serviceCityIds = [serviceCityId];
     // Ownership in the WHERE → someone else's request is a 404, not a 403.
     const req = await this.prisma.joinRequest.findFirst({ where: { id, userId: user.id }, select: { status: true, changeFields: true } });
     if (!req) throw notFound();
@@ -139,12 +150,14 @@ export class JoinController {
     if (missing.length) throw badRequest('missing_field', 'أكملي كل الحقول المطلوب تعديلها');
 
     const categories = body.categories ? [...new Set(body.categories)] : undefined;
-    await this.assertRefs(user.id, { ...body, categories });
+    const cities = body.serviceCityIds ? cityFields(body.serviceCityIds) : {};
+    await this.assertRefs(user.id, { ...body, ...cities, categories });
 
     const updated = await this.prisma.joinRequest.updateMany({
       where: { id, userId: user.id, status: 'CHANGES_REQUESTED' },
       data: {
         ...body,
+        ...cities,
         categories,
         status: 'PENDING',
         revision: { increment: 1 },
@@ -170,9 +183,9 @@ export class JoinController {
   /** Cities/categories must be enabled and uploaded files must be hers (only the keys that are present). */
   private async assertRefs(
     userId: string,
-    b: { cityId?: string; serviceCityId?: string; categories?: string[]; logoFileId?: string | null; certificateFileId?: string | null },
+    b: { cityId?: string; serviceCityIds?: string[]; categories?: string[]; logoFileId?: string | null; certificateFileId?: string | null },
   ) {
-    const cityIds = [...new Set([b.cityId, b.serviceCityId].filter((x): x is string => !!x))];
+    const cityIds = [...new Set([b.cityId, ...(b.serviceCityIds ?? [])].filter((x): x is string => !!x))];
     const [cities, cats] = await Promise.all([
       cityIds.length ? this.prisma.city.count({ where: { id: { in: cityIds }, enabled: true } }) : 0,
       b.categories ? this.prisma.category.count({ where: { id: { in: b.categories }, active: true } }) : 0,

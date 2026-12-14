@@ -690,7 +690,10 @@ model ExpertProfile {
   bio             String?
   experience      String?
   status          ExpertStatus @default(ACTIVE)
+  /// Primary service city (= serviceCityIds[0]); kept for older app builds and single-city displays.
   serviceCityId   String?
+  /// Every city she serves (the primary first). Search, booking and reassignment match on this.
+  serviceCityIds  String[]     @default([])
   avatarFileId    String?      @db.Uuid
   socialUrl       String?
   ratingSum       Int          @default(0)
@@ -730,6 +733,7 @@ model ExpertProfile {
   exemptions   ExpertExemption[]
 
   @@index([status, serviceCityId])
+  @@index([serviceCityIds], type: Gin)
 }
 
 enum PenaltyKind {
@@ -1317,7 +1321,10 @@ model JoinRequest {
   pageName             String
   experience           String
   categories           String[]
+  /// = serviceCityIds[0] (older app builds send only this).
   serviceCityId        String
+  /// Every city she applied to serve in.
+  serviceCityIds       String[]   @default([])
   socialUrl            String
   socialUrl2           String?
   logoFileId           String?    @db.Uuid

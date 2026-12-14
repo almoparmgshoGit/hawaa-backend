@@ -51,7 +51,7 @@ export class ExpertsService {
   async list(q: Pagination & { category?: string; type?: string; city?: string }) {
     const where: Prisma.ExpertProfileWhereInput = {
       ...visibleExpert(),
-      ...(q.city ? { serviceCityId: q.city } : {}),
+      ...(q.city ? { serviceCityIds: { has: q.city } } : {}),
       services: { some: bookableService(q.category, q.type) },
     };
     const [total, rows] = await Promise.all([
@@ -65,6 +65,7 @@ export class ExpertsService {
           displayName: true,
           avatarFileId: true,
           serviceCityId: true,
+          serviceCityIds: true,
           ratingSum: true,
           ratingCount: true,
           completedCount: true,
@@ -83,7 +84,9 @@ export class ExpertsService {
         id: e.userId,
         displayName: e.displayName,
         avatarFileId: e.avatarFileId,
-        cityId: e.serviceCityId,
+        // Her primary city — or, when the list is filtered by a city she serves, that one.
+        cityId: q.city && e.serviceCityIds.includes(q.city) ? q.city : e.serviceCityId,
+        cityIds: e.serviceCityIds,
         rating: rating(e.ratingSum, e.ratingCount),
         ratingCount: e.ratingCount,
         completedCount: e.completedCount,
@@ -103,6 +106,7 @@ export class ExpertsService {
         avatarFileId: true,
         socialUrl: true,
         serviceCityId: true,
+        serviceCityIds: true,
         ratingSum: true,
         ratingCount: true,
         completedCount: true,

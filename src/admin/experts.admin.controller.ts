@@ -13,7 +13,8 @@ import {
 } from '../common/auth-context.js';
 import { badRequest, conflict, notFound } from '../common/errors.js';
 import { halalas, longText, paginate, pagination, searchText, slug, socialUrl, text, uuid } from '../common/schemas.js';
-import { DURATIONS, experienceYears } from '../experts/experts.controller.js';
+import { DURATIONS } from '../experts/experts.controller.js';
+import { cityFields, experienceYears, serviceCityIds } from '../experts/expert-fields.js';
 import { ExpertStatus, JoinStatus } from '../generated/prisma/enums.js';
 import { JOIN_FIELDS } from '../join/join-fields.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -43,7 +44,7 @@ const adminProfileBody = z
     displayName: text(60).optional(),
     bio: longText(500).nullable().optional(),
     experience: experienceYears.nullable().optional(),
-    serviceCityId: slug.optional(),
+    serviceCityIds: serviceCityIds.optional(),
     socialUrl: socialUrl.nullable().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, 'nothing to update');
@@ -113,7 +114,7 @@ export class AdminExpertsController {
   async list(@Query({ schema: listExpertsQuery }) q: z.infer<typeof listExpertsQuery>) {
     const where = {
       status: q.status,
-      serviceCityId: q.city,
+      ...(q.city ? { serviceCityIds: { has: q.city } } : {}),
       ...(q.category ? { services: { some: { categoryId: q.category, deletedAt: null } } } : {}),
       ...(q.q
         ? {
@@ -134,6 +135,7 @@ export class AdminExpertsController {
           displayName: true,
           status: true,
           serviceCityId: true,
+          serviceCityIds: true,
           avatarFileId: true,
           ratingSum: true,
           ratingCount: true,
@@ -200,6 +202,7 @@ export class AdminExpertsController {
         experience: true,
         status: true,
         serviceCityId: true,
+        serviceCityIds: true,
         avatarFileId: true,
         socialUrl: true,
         ratingSum: true,
@@ -313,24 +316,28 @@ export class AdminExpertsController {
   @Patch(':id/profile')
   updateProfile(
     @Param('id', { schema: uuid }) id: string,
-    @Body({ schema: adminProfileBody }) body: z.infer<typeof adminProfileBody>,
+    @Body({ schema: adminProfileBody }) input: z.infer<typeof adminProfileBody>,
     @CurrentAdmin() admin: AdminPrincipal,
     @ClientInfo() client: ClientInfo,
   ) {
     return this.prisma.$transaction(async (tx) => {
       const prev = await tx.expertProfile.findUnique({
         where: { userId: id },
-        select: { displayName: true, bio: true, experience: true, serviceCityId: true, socialUrl: true },
+        select: { displayName: true, bio: true, experience: true, serviceCityIds: true, socialUrl: true },
       });
       if (!prev) throw notFound();
-      if (body.serviceCityId && !(await tx.city.count({ where: { id: body.serviceCityId } }))) throw badRequest('invalid_city', 'المدينة غير موجودة');
+      const { serviceCityIds: cities, ...body } = input;
+      const cityData = cities ? cityFields(cities) : undefined;
+      if (cityData && (await tx.city.count({ where: { id: { in: cityData.serviceCityIds } } })) !== cityData.serviceCityIds.length) {
+        throw badRequest('invalid_city', 'المدينة غير موجودة');
+      }
       const next = await tx.expertProfile.update({
         where: { userId: id },
-        data: body,
-        select: { userId: true, displayName: true, bio: true, experience: true, serviceCityId: true, socialUrl: true },
+        data: { ...body, ...cityData },
+        select: { userId: true, displayName: true, bio: true, experience: true, serviceCityId: true, serviceCityIds: true, socialUrl: true },
       });
       const changes = Object.fromEntries(
-        (Object.keys(body) as (keyof typeof body)[]).map((k) => [k, { from: prev[k] ?? null, to: next[k] ?? null }]),
+        (Object.keys(input) as (keyof typeof input)[]).map((k) => [k, { from: prev[k] ?? null, to: next[k] ?? null }]),
       );
       await this.audit.log(admin, { action: 'expert_updated', area: 'experts', targetType: 'expert', targetId: id, meta: changes, ip: client.ip }, tx);
       return next;
@@ -663,6 +670,7 @@ export class AdminJoinRequestsController {
           pageName: true,
           cityId: true,
           serviceCityId: true,
+          serviceCityIds: true,
           experience: true,
           categories: true,
           createdAt: true,
@@ -716,6 +724,7 @@ export class AdminJoinRequestsController {
         experience: true,
         categories: true,
         serviceCityId: true,
+        serviceCityIds: true,
         socialUrl: true,
         socialUrl2: true,
         logoFileId: true,
@@ -823,14 +832,16 @@ export class AdminJoinRequestsController {
       }
       const req = await tx.joinRequest.findUniqueOrThrow({ where: { id } });
       await tx.user.update({ where: { id: req.userId }, data: { role: 'EXPERT' } });
+      // Requests sent before multi-city have only serviceCityId.
+      const cities = cityFields(req.serviceCityIds.length ? req.serviceCityIds : [req.serviceCityId]);
       await tx.expertProfile.upsert({
         where: { userId: req.userId },
-        update: { displayName: req.pageName, experience: req.experience, serviceCityId: req.serviceCityId, socialUrl: req.socialUrl },
+        update: { displayName: req.pageName, experience: req.experience, ...cities, socialUrl: req.socialUrl },
         create: {
           userId: req.userId,
           displayName: req.pageName,
           experience: req.experience,
-          serviceCityId: req.serviceCityId,
+          ...cities,
           socialUrl: req.socialUrl,
           avatarFileId: req.logoFileId,
         },

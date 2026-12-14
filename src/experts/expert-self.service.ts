@@ -10,6 +10,7 @@ import { PHOTO_REVIEW_SELECT, syncServicePhotos } from './service-photos.js';
 import { variantPricing, touchesPrice, writeServiceOptions } from './service-pricing.js';
 import { liveOptions, resolveCatalogService } from './service-types.js';
 import { describeExemptions } from './exemptions.js';
+import { cityFields } from './expert-fields.js';
 import { SettingsService } from '../settings/settings.service.js';
 
 export type ServiceOptionInput = { label: string; description?: string; priceHalalas: number };
@@ -38,6 +39,7 @@ export type ProfileInput = {
   bio?: string | null;
   experience?: string | null;
   serviceCityId?: string;
+  serviceCityIds?: string[];
   avatarFileId?: string | null;
   socialUrl?: string | null;
   status?: Extract<ExpertStatus, 'ACTIVE' | 'UNAVAILABLE'>;
@@ -91,6 +93,7 @@ export class ExpertSelfService {
         experience: true,
         status: true,
         serviceCityId: true,
+        serviceCityIds: true,
         avatarFileId: true,
         socialUrl: true,
         ratingSum: true,
@@ -106,13 +109,17 @@ export class ExpertSelfService {
     return { ...rest, rating: p.ratingCount ? Math.round((ratingSum / p.ratingCount) * 10) / 10 : null };
   }
 
-  async updateProfile(expertId: string, body: ProfileInput) {
+  async updateProfile(expertId: string, input: ProfileInput) {
     const current = await this.profileOrThrow(expertId);
+    // One city (older app builds) or the list → both columns, the primary first.
+    const { serviceCityId, serviceCityIds, ...rest } = input;
+    const cities = serviceCityIds ?? (serviceCityId ? [serviceCityId] : undefined);
+    const body = { ...rest, ...(cities ? cityFields(cities) : {}) };
     // Suspension is an admin decision: a suspended expert can't change her own status (Privilege Escalation).
     if (body.status && current.status === 'SUSPENDED') throw forbidden('expert_suspended', 'الحساب موقوف من الإدارة');
-    if (body.serviceCityId) {
-      const city = await this.prisma.city.findFirst({ where: { id: body.serviceCityId, enabled: true }, select: { id: true } });
-      if (!city) throw badRequest('invalid_city', 'المدينة غير متاحة');
+    if (body.serviceCityIds) {
+      const found = await this.prisma.city.count({ where: { id: { in: body.serviceCityIds }, enabled: true } });
+      if (found !== body.serviceCityIds.length) throw badRequest('invalid_city', 'المدينة غير متاحة');
     }
     if (body.avatarFileId) await this.files.assertOwnedFile(body.avatarFileId, expertId, ['AVATAR']);
     // Conditional update: the status can't flip to ACTIVE if an admin suspended her in between.

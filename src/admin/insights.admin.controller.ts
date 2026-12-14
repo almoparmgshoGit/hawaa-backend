@@ -140,7 +140,8 @@ export class AdminInsightsController {
       this.buckets('day', 7),
       this.buckets('week', 6),
       this.buckets('month', 6),
-      this.prisma.expertProfile.groupBy({ by: ['serviceCityId'], where: { status: 'ACTIVE' }, _count: { _all: true } }),
+      // An expert counts in every city she serves.
+      this.prisma.expertProfile.findMany({ where: { status: 'ACTIVE' }, select: { serviceCityIds: true } }),
       this.prisma.user.groupBy({ by: ['cityId'], where: { role: 'CUSTOMER' }, _count: { _all: true } }),
       this.prisma.booking.groupBy({ by: ['cityId'], where: live, _count: { _all: true }, _sum: { subtotalHalalas: true } }),
       this.prisma.bookingItem.groupBy({ by: ['categoryId'], where: { status: { not: 'CANCELLED' } }, _count: { _all: true } }),
@@ -191,7 +192,7 @@ export class AdminInsightsController {
           return {
             id: c.id,
             name: c.nameAr,
-            experts: count(cityExperts, (r: { serviceCityId: string | null }) => r.serviceCityId, c.id),
+            experts: cityExperts.filter((e) => e.serviceCityIds.includes(c.id)).length,
             customers: count(cityCustomers, (r: { cityId: string | null }) => r.cityId, c.id),
             bookings: b?._count._all ?? 0,
             valueHalalas: m(b?._sum.subtotalHalalas ?? 0),

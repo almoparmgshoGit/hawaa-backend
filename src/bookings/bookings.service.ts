@@ -528,7 +528,7 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
         userId: { notIn: [...declinedBy] },
         status: 'ACTIVE',
         user: { status: 'ACTIVE', role: 'EXPERT' },
-        serviceCityId: item.booking.cityId,
+        serviceCityIds: { has: item.booking.cityId },
         OR: [{ bookingsPausedUntil: null }, { bookingsPausedUntil: { lte: now } }],
         services: { some: { categoryId: item.categoryId, active: true, deletedAt: null, blockedAt: null } },
       },
@@ -620,7 +620,7 @@ export class BookingsService implements OnModuleInit, OnModuleDestroy {
               blockedAt: null,
               expert: {
                 status: 'ACTIVE',
-                serviceCityId: item.booking.cityId,
+                serviceCityIds: { has: item.booking.cityId },
                 user: { status: 'ACTIVE', role: 'EXPERT' },
                 OR: [{ bookingsPausedUntil: null }, { bookingsPausedUntil: { lte: now } }],
               },

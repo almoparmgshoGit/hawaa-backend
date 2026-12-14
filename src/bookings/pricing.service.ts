@@ -167,10 +167,14 @@ export class PricingService {
 
     let unit = service.discountHalalas ?? service.priceHalalas;
     let option: (typeof service.options)[number] | undefined;
-    if (service.options.length) {
+    // One price for every صنف («سعر واحد لكل الأصناف»): the app doesn't ask her to pick one — no option is fine.
+    const onePrice = service.options.length > 0 && service.options.every((o) => o.priceHalalas === service.options[0].priceHalalas);
+    if (service.options.length && !(onePrice && !raw.optionId)) {
       option = service.options.find((o) => o.id === raw.optionId);
       if (!option) throw badRequest('option_required', 'اختاري أحد الخيارات المتاحة للخدمة');
       unit = option.priceHalalas;
+    } else if (onePrice) {
+      unit = service.options[0].priceHalalas;
     } else if (raw.optionId) {
       throw badRequest('option_invalid', 'الخيار غير متاح لهذه الخدمة');
     }

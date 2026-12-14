@@ -72,6 +72,14 @@ export class AppConfigController {
       }),
       /** Offered at checkout: switched on AND payable (HyperPay entity set, or development without HyperPay). */
       payments: availablePayMethods(s),
+      /**
+       * «تحديد الموقع» map (dashboard › الإعدادات › الخرائط). The app draws it with react-native-maps: google = the native
+       * map, osm / mapbox = their tiles on top. A mapbox choice without a token falls back to google.
+       */
+      maps: {
+        provider: s.mapProvider === 'mapbox' && !s.mapboxToken ? 'google' : s.mapProvider,
+        ...(s.mapProvider === 'mapbox' && s.mapboxToken ? { mapbox: { token: s.mapboxToken, styleUrl: s.mapboxStyleUrl } } : {}),
+      },
     };
   }
 }

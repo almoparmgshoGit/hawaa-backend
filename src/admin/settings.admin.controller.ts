@@ -142,6 +142,10 @@ const settingsUpdate = z
     supportWhatsapp: z.union([z.string().regex(/^05\d{8}$/), z.literal('')]),
     acceptExpertApplications: z.boolean(),
     maintenanceMode: z.boolean(),
+    // الخرائط
+    mapProvider: z.enum(['google', 'osm', 'mapbox', 'none']),
+    mapboxToken: z.union([z.string().trim().regex(/^pk\.[\w.-]{20,400}$/, 'مفتاح Mapbox العام يبدأ بـ pk.'), z.literal('')]),
+    mapboxStyleUrl: z.string().trim().regex(/^mapbox:\/\/styles\/[\w.-]+\/[\w.-]+$/, 'الصيغة: mapbox://styles/<user>/<style>'),
   })
   .partial();
 
@@ -179,6 +183,7 @@ export class AdminSettingsController {
       if ((m.refundDefaultDestination === 'WALLET' && !m.refundToWalletEnabled) || (m.refundDefaultDestination === 'ORIGINAL_PAYMENT' && !m.refundToCardEnabled)) {
         throw badRequest('refund_default_disabled', 'الوجهة الافتراضية للاسترداد غير مفعّلة');
       }
+      if (m.mapProvider === 'mapbox' && !m.mapboxToken) throw badRequest('mapbox_token_required', 'أضيفي مفتاح Mapbox العام أولاً');
       if (!m.paymentMadaEnabled && !m.paymentCardEnabled && !m.paymentApplePayEnabled && !m.paymentStcPayEnabled) {
         throw badRequest('payment_method_required', 'فعّلي وسيلة دفع واحدة على الأقل');
       }

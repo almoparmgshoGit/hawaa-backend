@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Global, Headers, HttpCode, Logger, Modul
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 
-import { CurrentUser, Public, type UserPrincipal } from '../common/auth-context.js';
+import { CurrentUser, GuestApi, Public, type UserPrincipal } from '../common/auth-context.js';
 import { safeEqual } from '../common/crypto.js';
 import { env } from '../config/env.js';
 import { notFound } from '../common/errors.js';
@@ -138,9 +138,31 @@ export class ReleasePushController {
   }
 }
 
+/**
+ * A device that allowed notifications — guests included (visitor token) — so app-wide pushes («تحديث جديد») reach
+ * everyone. Holds no account link and no personal data: just the Expo token and the platform.
+ */
+@Controller('devices')
+export class DevicePushController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @GuestApi()
+  @Post('push-token')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  async register(@Body({ schema: tokenBody }) body: z.infer<typeof tokenBody>) {
+    await this.prisma.devicePushToken.upsert({
+      where: { token: body.token },
+      create: { token: body.token, platform: body.platform },
+      update: { platform: body.platform, lastSeenAt: new Date() },
+    });
+    return { ok: true };
+  }
+}
+
 @Global()
 @Module({
-  controllers: [MeNotificationsController, AdminAlertsController, ReleasePushController],
+  controllers: [MeNotificationsController, AdminAlertsController, ReleasePushController, DevicePushController],
   providers: [NotificationsService, AdminAlertsService],
   exports: [NotificationsService, AdminAlertsService],
 })

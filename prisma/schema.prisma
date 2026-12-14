@@ -345,6 +345,13 @@ model PlatformSettings {
   /// Experts don't withdraw; the old payout* / withdrawal* fields above are no longer used.
   settlementWeekdays        Int[]   @default([0])
 
+  // ── الخرائط (booking › تحديد الموقع) — public through GET /app-config, switchable without a new app build ──
+  /// "google" (native Google/Apple map) | "osm" (OpenStreetMap tiles) | "mapbox" (Mapbox style tiles) | "none" (no map)
+  mapProvider    String @default("google")
+  /// Mapbox PUBLIC token (pk.…) — it is sent to the app anyway.
+  mapboxToken    String @default("")
+  mapboxStyleUrl String @default("mapbox://styles/mapbox/streets-v12")
+
   // ── Loyalty points (النقاط والمكافآت) ──
   /// How points are EARNED is defined by the admin as EarnRule rows; these are the redeem-side rules.
   loyaltyEnabled       Boolean  @default(true)
@@ -1631,6 +1638,18 @@ model Notification {
 /**
  * Expo push token of a signed-in device. A token belongs to one user at a time (registering again moves it).
  */
+/// A device that allowed notifications, signed in or not (guests too). Only app-wide pushes («تحديث جديد») go here;
+/// account notifications use PushToken.
+model DevicePushToken {
+  token      String   @id
+  /// "ios" | "android"
+  platform   String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([lastSeenAt])
+}
+
 model PushToken {
   token      String   @id
   userId     String   @db.Uuid

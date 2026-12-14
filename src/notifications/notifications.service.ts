@@ -150,13 +150,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
    */
   async broadcastUpdate(title: string, body: string) {
     if (!env.PUSH_ENABLED) return 0;
-    const tokens = await this.prisma.pushToken.findMany({
-      where: { user: { status: 'ACTIVE', deletedAt: null } },
-      select: { token: true },
-    });
+    // Devices not seen for 6 months are dropped (uninstalled apps that Expo hasn't reported yet).
+    await this.prisma.devicePushToken.deleteMany({ where: { lastSeenAt: { lt: new Date(Date.now() - 183 * 86_400_000) } } });
+    const [accounts, devices] = await Promise.all([
+      this.prisma.pushToken.findMany({ where: { user: { status: 'ACTIVE', deletedAt: null } }, select: { token: true } }),
+      // Guests too: every device that allowed notifications, signed in or not.
+      this.prisma.devicePushToken.findMany({ select: { token: true } }),
+    ]);
+    const tokens = [...new Set([...accounts, ...devices].map((t) => t.token))];
     if (!tokens.length) return 0;
-    const { accepted, deadTokens } = await sendPush(tokens.map((t) => ({ to: t.token, title, body, data: { notificationId: '', link: null } })));
-    if (deadTokens.length) await this.prisma.pushToken.deleteMany({ where: { token: { in: deadTokens } } });
+    const { accepted, deadTokens } = await sendPush(tokens.map((to) => ({ to, title, body, data: { notificationId: '', link: null } })));
+    if (deadTokens.length) {
+      await this.prisma.pushToken.deleteMany({ where: { token: { in: deadTokens } } });
+      await this.prisma.devicePushToken.deleteMany({ where: { token: { in: deadTokens } } });
+    }
     return accepted;
   }
 

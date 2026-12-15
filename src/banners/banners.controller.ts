@@ -1,11 +1,13 @@
-import { Body, Controller, Get, HttpCode, Module, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Module, Param, Post, Query, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 
-import { GuestApi } from '../common/auth-context.js';
+import { type AuthedRequest, GuestApi } from '../common/auth-context.js';
+import { notFound } from '../common/errors.js';
 import { slug, uuid } from '../common/schemas.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { riyadhDayDate } from './banner-rules.js';
+import { whatsappLink } from './banner-whatsapp.js';
 
 const bannerQuery = z.strictObject({
   audience: z.enum(['CUSTOMER', 'EXPERT']).default('CUSTOMER'),
@@ -47,6 +49,29 @@ export class BannersController {
       take: 20,
       select: { id: true, title: true, subtitle: true, ctaLabel: true, badge: true, imageFileId: true, link: true },
     });
+  }
+
+  /**
+   * «واتساب» banner: the wa.me link with its message filled in for whoever taps it (expert / customer / guest).
+   * Only her own data goes into it, and only into her own link.
+   */
+  @Get(':id/whatsapp')
+  async whatsapp(@Param('id', { schema: uuid }) id: string, @Req() req: AuthedRequest) {
+    const now = new Date();
+    const banner = await this.prisma.banner.findFirst({
+      where: {
+        id,
+        active: true,
+        link: 'hawaa://whatsapp',
+        AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }],
+      },
+      select: { title: true, whatsappPhone: true, whatsappMessage: true },
+    });
+    if (!banner) throw notFound();
+    const userId = req.principal?.kind === 'user' ? req.principal.id : null;
+    const url = await whatsappLink(this.prisma, banner, userId);
+    if (!url) throw notFound();
+    return { url };
   }
 
   @Post('events')

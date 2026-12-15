@@ -8,10 +8,11 @@ import type { Prisma } from '../generated/prisma/client.js';
  * Where a banner may send the user — an allowlist of in-app screens, never a web URL (Open Redirect / phishing).
  * Customer app: a category's experts, one expert's page, the AI assistant, join-as-expert, loyalty points.
  * Expert app: add a service, weekly hours, wallet, gallery.
+ * Both: in-app support (الدعم الفني) and WhatsApp — the only outside target, always wa.me with a number the admins set.
  */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
-const CUSTOMER_LINK = new RegExp(`^hawaa://(category/[a-z][a-z0-9-]{1,31}|expert/${UUID}|assistant|join|loyalty)$`);
-const EXPERT_LINK = /^hawaa:\/\/(services\/new|schedule|wallet|gallery)$/;
+const CUSTOMER_LINK = new RegExp(`^hawaa://(category/[a-z][a-z0-9-]{1,31}|expert/${UUID}|assistant|join|loyalty|support|whatsapp)$`);
+const EXPERT_LINK = /^hawaa:\/\/(services\/new|schedule|wallet|gallery|support|whatsapp)$/;
 
 export const deepLink = z.string().regex(/^hawaa:\/\/[a-z0-9/-]{1,100}$/, 'invalid deep link');
 
@@ -24,6 +25,13 @@ export async function assertBannerLink(tx: Prisma.TransactionClient, audience: B
   if (category && !(await tx.category.count({ where: { id: category } }))) throw badRequest('invalid_link', 'القسم غير موجود');
   const expert = /^hawaa:\/\/expert\/(.+)$/.exec(link)?.[1];
   if (expert && !(await tx.expertProfile.count({ where: { userId: expert } }))) throw badRequest('invalid_link', 'الخبيرة غير موجودة');
+}
+
+/** A WhatsApp banner needs a number: its own, or the platform's support WhatsApp (الإعدادات › بيانات المنصة والدعم). */
+export async function assertWhatsappTarget(tx: Prisma.TransactionClient, phone: string | null | undefined) {
+  if (phone) return;
+  const s = await tx.platformSettings.findUnique({ where: { id: 1 }, select: { supportWhatsapp: true } });
+  if (!s?.supportWhatsapp) throw badRequest('whatsapp_number_required', 'أضيفي رقم واتساب للبنر أو رقم الدعم في الإعدادات');
 }
 
 /** City targeting: known city slugs only. */

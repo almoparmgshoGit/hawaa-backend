@@ -1225,8 +1225,13 @@ model Banner {
   /// Short highlight on the photo, e.g. "20%".
   badge       String?
   imageFileId String?        @db.Uuid
-  /// In-app deep link only (e.g. "hawaa://category/makeup") — never an arbitrary web URL.
+  /// In-app deep link only (e.g. "hawaa://category/makeup") — never an arbitrary web URL. "hawaa://whatsapp" opens
+  /// WhatsApp (whatsappPhone, else the platform's support number) with whatsappMessage filled in for the user.
   link        String?
+  /// 05xxxxxxxx; null = the platform's support WhatsApp (الإعدادات).
+  whatsappPhone   String?
+  /// Prefilled message; {اسم_الخبيرة} … variables are filled server-side per user (banners/banner-whatsapp.ts).
+  whatsappMessage String?
   startsAt    DateTime?
   endsAt      DateTime?
   sortOrder   Int            @default(0)

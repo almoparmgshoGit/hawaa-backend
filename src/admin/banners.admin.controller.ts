@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 
-import { assertBannerLink, assertCities, deepLink, riyadhDayDate } from '../banners/banner-rules.js';
+import { assertBannerLink, assertCities, assertWhatsappTarget, deepLink, riyadhDayDate } from '../banners/banner-rules.js';
 import { AuditService } from '../common/audit.service.js';
 import { type AdminPrincipal, AdminApi, ClientInfo, CurrentAdmin, RequirePermissions } from '../common/auth-context.js';
 import { badRequest, notFound } from '../common/errors.js';
@@ -20,6 +20,8 @@ const bannerBase = z.strictObject({
   badge: text(12).nullable().optional(),
   imageFileId: uuid.nullable().optional(),
   link: deepLink.nullable().optional(),
+  whatsappPhone: z.string().regex(/^05\d{8}$/, 'رقم سعودي يبدأ بـ 05').nullable().optional(),
+  whatsappMessage: z.string().trim().max(1000).nullable().optional(),
   startsAt: isoDate.nullable().optional(),
   endsAt: isoDate.nullable().optional(),
   sortOrder: z.number().int().min(0).max(10_000).optional(),
@@ -41,6 +43,8 @@ const BANNER_SELECT = {
   badge: true,
   imageFileId: true,
   link: true,
+  whatsappPhone: true,
+  whatsappMessage: true,
   startsAt: true,
   endsAt: true,
   sortOrder: true,
@@ -137,6 +141,7 @@ export class AdminBannersController {
     return this.prisma.$transaction(async (tx) => {
       await assertAdminImage(tx, body.imageFileId);
       await assertBannerLink(tx, body.audience ?? 'CUSTOMER', body.link);
+      if (body.link === 'hawaa://whatsapp') await assertWhatsappTarget(tx, body.whatsappPhone);
       await assertCities(tx, body.cityIds);
       // New banners go to the end of the carousel unless a position is given.
       const last = await tx.banner.aggregate({ _max: { sortOrder: true } });
@@ -177,6 +182,10 @@ export class AdminBannersController {
       // Re-check the link whenever it or the target app changes (a customer link can't stay on an expert banner).
       if (body.link !== undefined || body.audience !== undefined) {
         await assertBannerLink(tx, body.audience ?? current.audience, body.link === undefined ? current.link : body.link);
+      }
+      const nextLink = body.link === undefined ? current.link : body.link;
+      if (nextLink === 'hawaa://whatsapp' && (body.link !== undefined || body.whatsappPhone !== undefined)) {
+        await assertWhatsappTarget(tx, body.whatsappPhone === undefined ? current.whatsappPhone : body.whatsappPhone);
       }
       await assertCities(tx, body.cityIds);
       const data = { ...body, cityIds: body.cityIds ? [...new Set(body.cityIds)] : undefined };

@@ -331,6 +331,89 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /** An admin approved some of her work photos (one notification per expert per approval). */
+  photosApproved(byExpert: Map<string, number>, portfolio: boolean) {
+    this.fire('photosApproved', () =>
+      this.alert(
+        'photo_review',
+        [...byExpert].map(([userId, count]) => ({
+          userId,
+          tpl: 'photo_review.approved' as const,
+          vars: { count: String(count) },
+          link: portfolio ? links.gallery : links.expertServices,
+          dedupeKey: `photo_approved:${randomUUID()}`,
+        })),
+      ),
+    );
+  }
+
+  /** An admin changed her account status (suspended / unavailable / active again). */
+  expertStatusChanged(expertId: string, status: 'ACTIVE' | 'UNAVAILABLE' | 'SUSPENDED', reason?: string | null) {
+    const tpl = status === 'SUSPENDED' ? 'account_status.suspended' : status === 'UNAVAILABLE' ? 'account_status.unavailable' : 'account_status.active';
+    this.fire('expertStatusChanged', () =>
+      this.alert('account_status', [
+        {
+          userId: expertId,
+          tpl,
+          vars: { reason_part: reason ? ` — ${reason.slice(0, 160)}` : '' },
+          link: status === 'SUSPENDED' ? links.support : links.expertHome,
+          dedupeKey: `account_status:${randomUUID()}`,
+        },
+      ]),
+    );
+  }
+
+  /** An admin changed something on her services or her page. */
+  expertChangedByAdmin(
+    expertId: string,
+    change: 'service_created' | 'service_updated' | 'service_deleted' | 'service_blocked' | 'service_unblocked' | 'profile',
+    vars: { service?: string; reason?: string } = {},
+  ) {
+    this.fire('expertChangedByAdmin', () =>
+      this.alert('expert_admin_change', [
+        {
+          userId: expertId,
+          tpl: `expert_admin_change.${change}`,
+          vars: { service: vars.service, reason: vars.reason?.slice(0, 160) },
+          link: change === 'profile' ? links.expertAccount : links.expertServices,
+          dedupeKey: `admin_change:${randomUUID()}`,
+        },
+      ]),
+    );
+  }
+
+  /** An admin added or deducted loyalty points. */
+  pointsAdjusted(customerId: string, points: number, note?: string | null) {
+    this.fire('pointsAdjusted', () =>
+      this.alert('points_adjusted', [
+        {
+          userId: customerId,
+          tpl: points > 0 ? 'points_adjusted.added' : 'points_adjusted.deducted',
+          vars: { points: String(Math.abs(points)), reason_part: note ? ` — ${note.slice(0, 140)}` : '' },
+          link: links.loyalty,
+          dedupeKey: `points:${randomUUID()}`,
+        },
+      ]),
+    );
+  }
+
+  /** An admin closed her complaint. */
+  complaintResolved(complaintId: string) {
+    this.fire('complaintResolved', async () => {
+      const c = await this.prisma.complaint.findUnique({ where: { id: complaintId }, select: { customerId: true, subject: true } });
+      if (!c) return;
+      await this.alert('complaint_reply', [
+        {
+          userId: c.customerId,
+          tpl: 'complaint_reply.resolved',
+          vars: { subject: c.subject.slice(0, 60) },
+          link: links.ticket(complaintId),
+          dedupeKey: `complaint_resolved:${complaintId}:${Date.now()}`,
+        },
+      ]);
+    });
+  }
+
   /** " — سيُسترد … / أُضيف … لمحفظتك / الاسترداد قيد المراجعة" for a cancelled service, from its Refund row. */
   private async refundPhrase(itemId: string) {
     const r = await this.prisma.refund.findUnique({ where: { refKey: `item:${itemId}` }, select: { status: true, destination: true, amountHalalas: true, requestedHalalas: true } });

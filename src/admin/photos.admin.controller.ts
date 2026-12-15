@@ -146,7 +146,25 @@ export class AdminPhotosController {
       );
       return res.count;
     });
+    if (approved) void this.notifyApproved(ids, portfolio, admin.id);
     return { approved, skipped: ids.length - approved };
+  }
+
+  /** «تم اعتماد صور أعمالك» — one notification per expert, with how many of hers this admin just approved. */
+  private async notifyApproved(ids: string[], portfolio: boolean, adminId: string) {
+    const owners = portfolio
+      ? (await this.prisma.storedFile.findMany({ where: { id: { in: ids }, reviewStatus: 'APPROVED', reviewedById: adminId }, select: { ownerId: true } })).map(
+          (r) => r.ownerId,
+        )
+      : (
+          await this.prisma.servicePhoto.findMany({
+            where: { id: { in: ids }, status: 'APPROVED', reviewedById: adminId },
+            select: { service: { select: { expertId: true } } },
+          })
+        ).map((r) => r.service.expertId);
+    const byExpert = new Map<string, number>();
+    for (const o of owners) if (o) byExpert.set(o, (byExpert.get(o) ?? 0) + 1);
+    this.notifications.photosApproved(byExpert, portfolio);
   }
 
   /** Reject with a reason (shown to the expert). An approved photo can also be taken down this way. */

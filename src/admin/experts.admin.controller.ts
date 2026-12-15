@@ -313,6 +313,7 @@ export class AdminExpertsController {
       return next;
     });
     if (body.status === 'SUSPENDED') await this.tokens.revokeAll('user', id, 'suspended');
+    this.notifications.expertStatusChanged(id, body.status, body.reason);
     return updated;
   }
 
@@ -351,6 +352,9 @@ export class AdminExpertsController {
         (Object.keys(input) as (keyof typeof input)[]).map((k) => [k, { from: prev[k] ?? null, to: next[k] ?? null }]),
       );
       await this.audit.log(admin, { action: 'expert_updated', area: 'experts', targetType: 'expert', targetId: id, meta: changes, ip: client.ip }, tx);
+      return next;
+    }).then((next) => {
+      this.notifications.expertChangedByAdmin(id, 'profile');
       return next;
     });
   }
@@ -414,6 +418,9 @@ export class AdminExpertsController {
         tx,
       );
       return tx.expertService.findUniqueOrThrow({ where: { id: created.id }, select: ADMIN_SERVICE_SELECT });
+    }).then((svc) => {
+      this.notifications.expertChangedByAdmin(id, 'service_created', { service: svc.name });
+      return svc;
     });
   }
 
@@ -460,6 +467,9 @@ export class AdminExpertsController {
         tx,
       );
       return next;
+    }).then((next) => {
+      this.notifications.expertChangedByAdmin(id, 'service_updated', { service: next.name });
+      return next;
     });
   }
 
@@ -482,7 +492,8 @@ export class AdminExpertsController {
         { action: 'service_deleted_by_admin', area: 'experts', targetType: 'expert_service', targetId: serviceId, meta: { expertId: id, name: svc.name }, ip: client.ip },
         tx,
       );
-    });
+      return svc.name;
+    }).then((name) => this.notifications.expertChangedByAdmin(id, 'service_deleted', { service: name }));
   }
 
   /** Upload a service photo FOR her (stored as her SERVICE_PHOTO, so it can be attached to her services). */
@@ -535,8 +546,14 @@ export class AdminExpertsController {
       );
       return tx.expertService.findUniqueOrThrow({
         where: { id: serviceId },
-        select: { id: true, active: true, blockedAt: true, blockReason: true },
+        select: { id: true, name: true, active: true, blockedAt: true, blockReason: true },
       });
+    }).then(({ name, ...svc }) => {
+      this.notifications.expertChangedByAdmin(id, body.blocked ? 'service_blocked' : 'service_unblocked', {
+        service: name,
+        reason: body.blocked ? body.reason : undefined,
+      });
+      return svc;
     });
   }
 

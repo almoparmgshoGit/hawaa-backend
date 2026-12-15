@@ -25,15 +25,23 @@ export const AUTO_ALERTS = [
   { key: 'warning', title: 'إنذار للخبيرة', trigger: 'عند تسجيل إنذار أو عقوبة من الإدارة، وعند خصم مخالفة من أرباحها', audience: 'expert' },
   { key: 'payout', title: 'نتيجة طلب السحب', trigger: 'عند تحويل الرصيد أو رفض الطلب', audience: 'expert' },
   { key: 'join', title: 'نتيجة طلب الانضمام', trigger: 'عند قبول الطلب أو رفضه أو طلب تعديل', audience: 'customer' },
-  { key: 'complaint_reply', title: 'رد على شكوى', trigger: 'عند رد الإدارة على شكوى العميلة', audience: 'customer' },
+  { key: 'complaint_reply', title: 'رد على شكوى', trigger: 'عند رد الإدارة على شكوى العميلة، وعند إغلاقها', audience: 'customer' },
   {
     key: 'accept_expired',
     title: 'انتهاء مهلة قبول الحجز',
     trigger: 'عند عدم قبول الخبيرة الحجز خلال المهلة — إلغاء تلقائي واسترداد كامل، للطرفين',
     audience: 'both',
   },
-  { key: 'photo_review', title: 'نتيجة مراجعة صور الأعمال', trigger: 'عند رفض الإدارة صورة من أعمال الخبيرة', audience: 'expert' },
+  { key: 'photo_review', title: 'نتيجة مراجعة صور الأعمال', trigger: 'عند اعتماد الإدارة صور أعمال الخبيرة أو رفض صورة منها', audience: 'expert' },
   { key: 'refund', title: 'نتيجة الاسترداد', trigger: 'عند موافقة الموظفة على استرداد أو رفضه أو إتمامه', audience: 'customer' },
+  { key: 'account_status', title: 'حالة حساب الخبيرة', trigger: 'عند إيقاف الإدارة حساب الخبيرة أو إعادة تفعيله أو تحويله لغير متاحة', audience: 'expert' },
+  {
+    key: 'expert_admin_change',
+    title: 'تعديل من الإدارة على خدمات الخبيرة',
+    trigger: 'عند إضافة الإدارة خدمة لها أو تعديلها أو حذفها أو إخفائها، وعند تعديل بيانات صفحتها',
+    audience: 'expert',
+  },
+  { key: 'points_adjusted', title: 'تعديل نقاط الولاء', trigger: 'عند إضافة الإدارة نقاطاً للعميلة أو خصمها', audience: 'customer' },
 ] as const;
 
 export type AlertKey = (typeof AUTO_ALERTS)[number]['key'];
@@ -59,6 +67,11 @@ export const links = {
   order: (bookingId: string) => `hawaa://orders/${bookingId}`,
   expertBooking: (itemId: string) => `hawaa://expert-bookings/${itemId}`,
   wallet: 'hawaa://wallet',
+  /** Expert app: خدماتي / ملفي / معرض الأعمال; customer app: نقاط الولاء. */
+  expertServices: 'hawaa://services',
+  expertAccount: 'hawaa://account',
+  gallery: 'hawaa://gallery',
+  loyalty: 'hawaa://loyalty',
   expertHome: 'hawaa://bookings',
   join: 'hawaa://join',
   /** "أكملي بياناتك" screen for a request sent back for changes. */

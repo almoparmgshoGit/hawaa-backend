@@ -25,6 +25,8 @@ export const TEMPLATE_VARS = {
   note: { label: 'نص الملاحظة', sample: 'أرفقي صورة الهوية بوضوح' },
   subject: { label: 'عنوان الشكوى', sample: 'تأخر الخبيرة' },
   reply: { label: 'نص الرد', sample: 'نعتذر منك، تم التواصل مع الخبيرة' },
+  count: { label: 'العدد', sample: '3' },
+  points: { label: 'عدد النقاط', sample: '50' },
 } as const satisfies Record<string, { label: string; sample: string }>;
 
 export type TemplateVar = keyof typeof TEMPLATE_VARS;
@@ -77,14 +79,30 @@ export const NOTIFICATION_TEMPLATES = [
   def({ id: 'join.changes', alert: 'join', to: 'customer', label: 'طلب تعديل البيانات', title: 'أكملي بيانات طلب الانضمام ✍️', body: '{note}', vars: ['note'] }),
   def({ id: 'join.note', alert: 'join', to: 'customer', label: 'ملاحظة على الطلب', title: 'ملاحظة على طلب الانضمام', body: '{note}', vars: ['note'] }),
 
+  def({ id: 'complaint_reply.resolved', alert: 'complaint_reply', to: 'customer', label: 'إغلاق شكوى', title: 'تم حل شكواك ✅', body: 'أغلقت الإدارة شكواك «{subject}». إن احتجتِ أي شيء آخر نحن هنا', vars: ['subject'] }),
   def({ id: 'complaint_reply.customer', alert: 'complaint_reply', to: 'customer', label: 'رد على شكوى', title: 'رد على شكواك: {subject}', body: '{reply}', vars: ['subject', 'reply'] }),
 
+  def({ id: 'photo_review.approved', alert: 'photo_review', to: 'expert', label: 'اعتماد صور', title: 'تم اعتماد صور أعمالك ✨', body: 'اعتمدت الإدارة {count} من صورك وأصبحت ظاهرة للعميلات', vars: ['count'] }),
   def({ id: 'photo_review.expert', alert: 'photo_review', to: 'expert', label: 'رفض صورة', title: 'لم تُعتمد صورة من أعمالك', body: 'صورة في «{service}» — {reason}', vars: ['service', 'reason'] }),
 
   def({ id: 'refund.rejected', alert: 'refund', to: 'customer', label: 'رفض الاسترداد', title: 'نتيجة طلب الاسترداد', body: 'لم تتم الموافقة على استرداد حجز {booking}{reason_part}', vars: ['booking', 'reason_part'] }),
   def({ id: 'refund.wallet', alert: 'refund', to: 'customer', label: 'استرداد للمحفظة', title: 'تم الاسترداد 💳', body: 'أُضيف {amount} لمحفظتك من حجز {booking}', vars: ['amount', 'booking'] }),
   def({ id: 'refund.card', alert: 'refund', to: 'customer', label: 'استرداد لوسيلة الدفع', title: 'تم الاسترداد 💳', body: 'أُعيد {amount} إلى وسيلة الدفع لحجز {booking} — قد يظهر في حسابك خلال أيام عمل', vars: ['amount', 'booking'] }),
   def({ id: 'refund.approved', alert: 'refund', to: 'customer', label: 'الموافقة على الاسترداد', title: 'تمت الموافقة على الاسترداد', body: 'سيُعاد {amount} إلى وسيلة الدفع لحجز {booking}', vars: ['amount', 'booking'] }),
+
+  def({ id: 'account_status.suspended', alert: 'account_status', to: 'expert', label: 'إيقاف الحساب', title: 'تم إيقاف حسابك', body: 'أوقفت إدارة حواء حسابك{reason_part}. تواصلي مع الدعم للاستفسار', vars: ['reason_part'] }),
+  def({ id: 'account_status.unavailable', alert: 'account_status', to: 'expert', label: 'تحويل لغير متاحة', title: 'حسابك غير متاح للحجز مؤقتاً', body: 'لن تظهري للعميلات حتى تُعيد الإدارة تفعيل حسابك{reason_part}', vars: ['reason_part'] }),
+  def({ id: 'account_status.active', alert: 'account_status', to: 'expert', label: 'إعادة التفعيل', title: 'تم تفعيل حسابك 🎉', body: 'حسابك فعّال من جديد ويمكن للعميلات حجز خدماتك', vars: [] }),
+
+  def({ id: 'expert_admin_change.service_created', alert: 'expert_admin_change', to: 'expert', label: 'إضافة خدمة', title: 'أُضيفت خدمة لحسابك', body: 'أضافت الإدارة خدمة «{service}» إلى خدماتك. راجعيها من خدماتي', vars: ['service'] }),
+  def({ id: 'expert_admin_change.service_updated', alert: 'expert_admin_change', to: 'expert', label: 'تعديل خدمة', title: 'تم تعديل خدمة', body: 'عدّلت الإدارة خدمة «{service}». راجعيها من خدماتي', vars: ['service'] }),
+  def({ id: 'expert_admin_change.service_deleted', alert: 'expert_admin_change', to: 'expert', label: 'حذف خدمة', title: 'تم حذف خدمة', body: 'حذفت الإدارة خدمة «{service}» من خدماتك', vars: ['service'] }),
+  def({ id: 'expert_admin_change.service_blocked', alert: 'expert_admin_change', to: 'expert', label: 'إخفاء خدمة', title: 'تم إخفاء خدمة', body: 'أخفت الإدارة خدمة «{service}» عن العميلات — {reason}. عدّليها ثم تواصلي مع الدعم', vars: ['service', 'reason'] }),
+  def({ id: 'expert_admin_change.service_unblocked', alert: 'expert_admin_change', to: 'expert', label: 'إظهار خدمة', title: 'عادت خدمتك للظهور ✨', body: 'أصبحت خدمة «{service}» ظاهرة للعميلات من جديد', vars: ['service'] }),
+  def({ id: 'expert_admin_change.profile', alert: 'expert_admin_change', to: 'expert', label: 'تعديل بيانات الصفحة', title: 'تم تحديث صفحتك', body: 'حدّثت الإدارة بيانات صفحتك التي تراها العميلات', vars: [] }),
+
+  def({ id: 'points_adjusted.added', alert: 'points_adjusted', to: 'customer', label: 'إضافة نقاط', title: 'أُضيفت لكِ نقاط 🎁', body: 'أضافت إدارة حواء {points} نقطة إلى رصيدك{reason_part}', vars: ['points', 'reason_part'] }),
+  def({ id: 'points_adjusted.deducted', alert: 'points_adjusted', to: 'customer', label: 'خصم نقاط', title: 'تعديل على نقاطك', body: 'خُصمت {points} نقطة من رصيدك{reason_part}', vars: ['points', 'reason_part'] }),
 ] as const;
 
 export type TemplateId = (typeof NOTIFICATION_TEMPLATES)[number]['id'];

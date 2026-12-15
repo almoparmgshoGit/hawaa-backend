@@ -552,6 +552,7 @@ export class AdminComplaintsController {
     }).then(({ customerId, ...r }) => {
       this.realtime.ticketChanged(customerId, id);
       this.realtime.complaintChanged(id, 'status');
+      if (body.status === 'RESOLVED') this.notifications.complaintResolved(id);
       return r;
     });
   }

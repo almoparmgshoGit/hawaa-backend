@@ -11,6 +11,7 @@ import { EarnTrigger, type PointsKind } from '../generated/prisma/enums.js';
 import { allowedConditions, CONDITION_LIBRARY, type Conditions, conditionsSchema } from '../loyalty/conditions.js';
 import { conditionsOf, SERVICE_TRIGGERS, triggerLabel } from '../loyalty/earn-rules.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 
@@ -117,6 +118,7 @@ export class AdminLoyaltyController {
     private readonly settings: SettingsService,
     private readonly loyalty: LoyaltyService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Redeem rules + KPIs + every earning method with its numbers this month. */
@@ -453,6 +455,7 @@ export class AdminLoyaltyController {
         tx,
       );
     });
+    this.notifications.pointsAdjusted(id, body.points, body.note);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id }, select: { loyaltyPoints: true } });
     return { id, balance: user.loyaltyPoints };
   }

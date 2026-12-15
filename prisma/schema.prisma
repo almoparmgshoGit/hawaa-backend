@@ -356,6 +356,8 @@ model PlatformSettings {
   /// reaches phones with the next build. Not secret (they ship inside the app); restrict them by package / bundle id.
   googleMapsAndroidKey String @default("")
   googleMapsIosKey     String @default("")
+  /// «انضمي كخبيرة» intro (titles + rows) edited from dashboard › طلبات الانضمام; null = the built-in text (src/join/join-intro.ts).
+  joinIntro            Json?
 
   // ── Loyalty points (النقاط والمكافآت) ──
   /// How points are EARNED is defined by the admin as EarnRule rows; these are the redeem-side rules.

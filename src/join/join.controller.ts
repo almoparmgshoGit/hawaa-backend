@@ -101,6 +101,9 @@ export class JoinController {
         if (passwordHash) {
           await tx.user.update({ where: { id: user.id }, data: { passwordHash, passwordFailures: 0, passwordLockedUntil: null } });
         }
+        // Signed up from «انضمي كخبيرة» (the app skips the customer name form): her name = «اسمك على الصفحة».
+        const [first, ...last] = body.pageName.trim().split(/\s+/);
+        await tx.user.updateMany({ where: { id: user.id, firstName: null }, data: { firstName: first, lastName: last.join(' ') || null } });
         return req;
       });
       this.adminAlerts.fire('joinNew', async () => [

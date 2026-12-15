@@ -17,6 +17,8 @@ import { DURATIONS } from '../experts/experts.controller.js';
 import { cityFields, experienceYears, serviceCityIds } from '../experts/expert-fields.js';
 import { ExpertStatus, JoinStatus } from '../generated/prisma/enums.js';
 import { JOIN_FIELDS } from '../join/join-fields.js';
+import { joinIntroSchema, readJoinIntro, type JoinIntro } from '../join/join-intro.js';
+import { SettingsService } from '../settings/settings.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { FilesService, type UploadedBlob } from '../files/files.service.js';
 import { uploadOne } from '../files/files.controller.js';
@@ -617,7 +619,24 @@ export class AdminJoinRequestsController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    private readonly settings: SettingsService,
   ) {}
+
+  /** «انضمي كخبيرة» intro content as the app shows it (the defaults until first saved). */
+  @Get('intro')
+  async intro() {
+    return readJoinIntro((await this.settings.get()).joinIntro);
+  }
+
+  @Patch('intro')
+  async updateIntro(@Body({ schema: joinIntroSchema }) body: JoinIntro, @CurrentAdmin() admin: AdminPrincipal, @ClientInfo() client: ClientInfo) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.platformSettings.upsert({ where: { id: 1 }, update: { joinIntro: body }, create: { id: 1, joinIntro: body } });
+      await this.audit.log(admin, { action: 'join_intro_updated', area: 'join', meta: body, ip: client.ip }, tx);
+    });
+    this.settings.invalidate();
+    return body;
+  }
 
   /** KPI cards, tab counts and the latest decisions. */
   @Get('stats')

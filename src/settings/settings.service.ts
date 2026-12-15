@@ -6,6 +6,7 @@ import type { PlatformSettings } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_CONFIG, readConfig } from '../assistant/assistant.config.js';
 import { availablePayMethods } from '../payments/pay-methods.js';
+import { readJoinIntro } from '../join/join-intro.js';
 
 /** Platform settings (single row id=1), cached for a few seconds. Business rules read them from here, never from the client. */
 @Injectable()
@@ -71,6 +72,8 @@ export class AppConfigController {
       latestVersion: s.appVersion,
       maintenanceMode: s.maintenanceMode,
       acceptExpertApplications: s.acceptExpertApplications,
+      /** «انضمي كخبيرة» intro: titles + rows (dashboard › طلبات الانضمام › محتوى صفحة الانضمام), or the defaults. */
+      joinIntro: readJoinIntro(s.joinIntro),
       /**
        * «جربي مجاناً» on the join screen: the commission exemptions every newly approved expert gets (dashboard ›
        * الإعدادات › عروض الإعفاء من العمولة, active + «للحسابات الجديدة»), in the order they're granted. Only the

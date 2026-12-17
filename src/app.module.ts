@@ -26,6 +26,7 @@ import { WalletModule } from './wallet/wallet.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
+import { ShareModule } from './share/share.module.js';
 
 @Controller('health')
 class HealthController {
@@ -58,6 +59,7 @@ class HealthController {
     JoinModule,
     ComplaintsModule,
     PoliciesModule,
+    ShareModule,
     RefundsModule,
     AssistantModule,
     AdminModule,

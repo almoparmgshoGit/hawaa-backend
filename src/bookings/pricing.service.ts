@@ -145,7 +145,6 @@ export class PricingService {
 
   /** `customerId`: her own slot holds don't count as taken (she is the one holding them). */
   async priceItem(raw: QuoteInput['items'][number], cityId: string, settings: PlatformSettings, db: Db, customerId?: string): Promise<PricedItem> {
-    if (raw.companions > settings.maxCompanions) throw badRequest('too_many_companions', 'عدد المرافقات أكبر من المسموح');
 
     const service = await db.expertService.findFirst({
       where: {
@@ -215,7 +214,9 @@ export class PricingService {
   }
 
   /**
-   * Every service hour must be in the expert's weekly availability and not locked by another booking; the travel
+   * The START hour must be in the expert's weekly availability; the hours after it may run past her hours (user,
+   * 2026-12-17: many companions = a long service, it just continues) but must stay on the same day, outside her time
+   * off, and not locked / held by another booking. Every service hour is still locked by the booking; the travel
    * hours after it must not be locked either (so she can reach the next customer, and the next booking's own
    * travel time isn't eaten). Her days / hours off (إجازات) count as closed too. `skipWeeklyHours`: an admin moving a
    * booking after agreeing it with the expert (skips both the weekly hours and the time-off).
@@ -228,12 +229,12 @@ export class PricingService {
     opts: { skipWeeklyHours?: boolean; customerId?: string } = {},
   ) {
     const local = hours.map(utcToRiyadh);
-    const availability = await db.availability.findMany({
-      where: { expertId, OR: local.map((l) => ({ weekday: l.weekday, slot: l.slot })) },
-      select: { weekday: true, slot: true },
-    });
-    const open = new Set(availability.map((a) => `${a.weekday}|${a.slot}`));
-    if (!opts.skipWeeklyHours && local.some((l) => !open.has(`${l.weekday}|${l.slot}`))) throw conflict('slot_unavailable', 'الموعد غير متاح، اختاري وقتاً آخر');
+    if (!opts.skipWeeklyHours && local.length) {
+      const [first] = local;
+      const startOpen = await db.availability.count({ where: { expertId, weekday: first.weekday, slot: first.slot } });
+      if (!startOpen) throw conflict('slot_unavailable', 'الموعد غير متاح، اختاري وقتاً آخر');
+      if (local.some((l) => l.date !== first.date)) throw conflict('past_midnight', 'مدة الخدمة مع المرافقات تتجاوز منتصف الليل، اختاري وقتاً أبكر');
+    }
     if (!opts.skipWeeklyHours) {
       const offs = await db.expertTimeOff.findMany({
         where: { expertId, date: { in: [...new Set(local.map((l) => l.date))] } },

@@ -13,7 +13,7 @@ const profileQuery = z.strictObject({ category: slug.optional() });
 const availabilityQuery = z.strictObject({
   date: dateKey,
   serviceId: uuid,
-  companions: z.coerce.number().int().min(0).max(10).default(0),
+  companions: z.coerce.number().int().min(0).max(99).default(0),
   /** Her own slot hold — its time shows as free while she changes it. */
   holdId: uuid.optional(),
 });
@@ -23,7 +23,7 @@ const availableDaysQuery = z.strictObject({
   serviceId: uuid,
   from: dateKey,
   to: dateKey.optional(),
-  companions: z.coerce.number().int().min(0).max(10).default(0),
+  companions: z.coerce.number().int().min(0).max(99).default(0),
   holdId: uuid.optional(),
 });
 

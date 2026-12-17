@@ -7,6 +7,7 @@ import { text } from 'express';
 import helmet from 'helmet';
 
 import { AppModule } from './app.module.js';
+import { SHARE_ROUTES } from './share/share.module.js';
 import { AllExceptionsFilter } from './common/exception.filter.js';
 import { dashboardClient } from './common/dashboard-client.middleware.js';
 import { requestContext } from './common/request-context.middleware.js';
@@ -61,7 +62,8 @@ async function bootstrap() {
     maxAge: 600,
   });
 
-  app.setGlobalPrefix('api/v1');
+  // Shared expert links (/e/:id) and the App Links / Universal Links files live at the site root.
+  app.setGlobalPrefix('api/v1', { exclude: SHARE_ROUTES });
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();

@@ -10,8 +10,8 @@ export const bookingItemInput = z.strictObject({
   expertId: uuid,
   serviceId: uuid,
   optionId: uuid.optional(),
-  // Bounded, non-negative (Negative Quantity Manipulation); real upper bound comes from settings.maxCompanions.
-  companions: z.number().int().min(0).max(10).default(0),
+  // Bounded, non-negative (Negative Quantity Manipulation). No business limit (user, 2026-12-17): the booking just gets longer.
+  companions: z.number().int().min(0).max(99).default(0),
   date: dateKey,
   slot: slotKey,
 });

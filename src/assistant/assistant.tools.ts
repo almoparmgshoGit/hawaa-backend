@@ -87,7 +87,7 @@ export const TOOL_DEFS: ToolDef[] = [
         timeOfDay: { type: 'string', enum: ['morning', 'afternoon', 'evening', 'any'], description: 'صباح 6-12، عصر 12-17، مساء 17-24' },
         earliestTime: { type: 'string', description: 'اختياري HH:MM: لا يبدأ قبل' },
         latestTime: { type: 'string', description: 'اختياري HH:MM: لا يبدأ بعد' },
-        companions: { type: 'integer', minimum: 0, maximum: 10 },
+        companions: { type: 'integer', minimum: 0, maximum: 99 },
         maxPriceSAR: { type: 'number', description: 'اختياري: ميزانيتها الكلية (لها ولمرافقاتها)' },
         expertIds: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'اختياري: البحث عند هؤلاء الخبيرات فقط' },
       },
@@ -143,7 +143,7 @@ export const TOOL_DEFS: ToolDef[] = [
         serviceId: { type: 'string', description: 'اختياري' },
         categoryId: { type: 'string', description: 'اختياري: القسم لتحديد الخدمة' },
         date: { type: 'string', description: 'YYYY-MM-DD' },
-        companions: { type: 'integer', minimum: 0, maximum: 10 },
+        companions: { type: 'integer', minimum: 0, maximum: 99 },
       },
       required: ['expertId'],
       additionalProperties: false,
@@ -161,7 +161,7 @@ export const TOOL_DEFS: ToolDef[] = [
         optionId: { type: 'string', description: 'إذا للخدمة خيارات: optionId الخيار اللي اختارته' },
         date: { type: 'string', description: 'YYYY-MM-DD' },
         slot: { type: 'string', description: 'HH:MM من الأوقات المتاحة' },
-        companions: { type: 'integer', minimum: 0, maximum: 10 },
+        companions: { type: 'integer', minimum: 0, maximum: 99 },
       },
       required: ['expertId', 'serviceId', 'date', 'slot'],
       additionalProperties: false,
@@ -245,7 +245,7 @@ const riyadhTime = (d: Date) => {
 
 const searchInput = z.object({ categoryId: slug, typeId: uuid.optional() });
 const expertInput = z.object({ expertId: uuid, categoryId: slug.optional() });
-const timesInput = z.object({ expertId: uuid, serviceId: z.string().max(80).optional(), categoryId: slug.optional(), date: dateKey.optional(), companions: z.number().int().min(0).max(10).optional() });
+const timesInput = z.object({ expertId: uuid, serviceId: z.string().max(80).optional(), categoryId: slug.optional(), date: dateKey.optional(), companions: z.number().int().min(0).max(99).optional() });
 const showInput = z.object({ expertIds: z.array(uuid).min(1).max(MAX_CARDS) });
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM');
 const bestInput = z.object({
@@ -258,7 +258,7 @@ const bestInput = z.object({
   timeOfDay: z.enum(['morning', 'afternoon', 'evening', 'any']).optional(),
   earliestTime: hhmm.optional(),
   latestTime: hhmm.optional(),
-  companions: z.number().int().min(0).max(10).optional(),
+  companions: z.number().int().min(0).max(99).optional(),
   maxPriceSAR: z.number().positive().max(100_000).optional(),
   expertIds: z.array(uuid).max(6).optional(),
 });
@@ -271,7 +271,7 @@ const prepareInput = z.object({
   optionId: z.string().max(80).optional(),
   date: dateKey,
   slot: hhmm,
-  companions: z.number().int().min(0).max(10).optional(),
+  companions: z.number().int().min(0).max(99).optional(),
 });
 const bookingInput = z.object({ number: z.number().int().positive().optional() });
 const couponInput = z.object({ code: z.string().trim().min(2).max(40) });
@@ -411,7 +411,6 @@ export function createToolbox(
           minBookingSAR: sar(s.minBookingHalalas),
           maxAdvanceDays: s.maxAdvanceDays,
           minHoursBeforeAppointment: s.minLeadHours,
-          maxCompanions: s.maxCompanions,
         },
         cancellation: {
           freeCancelHoursBefore: s.freeCancelHours,

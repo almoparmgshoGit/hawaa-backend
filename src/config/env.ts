@@ -34,6 +34,21 @@ const schema = z
     /** Shared with hawaa-admin (on its own server): lets it pass the admin's real IP. Optional; ≥ 32 random bytes. */
     DASHBOARD_PROXY_SECRET: secret('DASHBOARD_PROXY_SECRET').optional(),
     UPLOAD_DIR: z.string().default('./storage/uploads'),
+    /**
+     * Shared expert links (https://<domain>/e/<expertId>) open the app directly via Android App Links / iOS Universal
+     * Links when these are set: the SHA-256 fingerprints of the app's signing certificates (Play Console › App signing,
+     * plus the upload/EAS key for side-loaded APKs), comma-separated, and the Apple Team ID. Unset → the link opens a
+     * small page with an «افتحي في التطبيق» button instead.
+     */
+    ANDROID_APP_CERT_SHA256: z
+      .string()
+      .default('')
+      .transform((s) => s.split(',').map((f) => f.trim().toUpperCase()).filter(Boolean))
+      .pipe(z.array(z.string().regex(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/, 'ANDROID_APP_CERT_SHA256: AA:BB:… (32 bytes)'))),
+    APPLE_TEAM_ID: z.string().regex(/^[A-Z0-9]{10}$/).optional(),
+    /** Store pages offered on the shared-link page when the app isn't installed. */
+    PLAY_STORE_URL: z.url({ protocol: /^https$/ }).default('https://play.google.com/store/apps/details?id=com.hawaa.app'),
+    APP_STORE_URL: z.url({ protocol: /^https$/ }).optional(),
     /** Optional: only needed when "enhanced push security" is enabled for the Expo project. */
     EXPO_ACCESS_TOKEN: z.string().min(20).optional(),
     /** false = notifications are stored in the inbox but no push is sent (tests / offline dev). */

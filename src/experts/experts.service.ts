@@ -190,7 +190,8 @@ export class ExpertsService {
 
   /**
    * Free start times for a service on a date (Riyadh time), for 1 + `companions` people (each one adds the service
-   * duration). A start is offered when every service hour is in her weekly hours and free, and the travel hour(s)
+   * duration). A start is offered when it is one of her weekly hours and every service hour after it is free — it may run
+   * past her hours (user, 2026-12-17: many companions), not past midnight, her time off or another booking — and the travel hour(s)
    * after it are free too. Times other customers are holding (10-minute cart holds) are taken too, except `holdId` —
    * her own hold when she changes that service's time. Holds / bookings re-check under the per-expert lock.
    */
@@ -282,7 +283,7 @@ export class ExpertsService {
         if (start.getTime() < earliest) return false;
         const fits = coveredHours(start, minutes).every((h) => {
           const local = utcToRiyadh(h);
-          return local.date === date && available.has(local.slot) && !inTimeOff(offs, date, local.slot) && !locked.has(h.getTime());
+          return local.date === date && !inTimeOff(offs, date, local.slot) && !locked.has(h.getTime());
         });
         return fits && travelHours(start, minutes).every((h) => !locked.has(h.getTime()));
       });

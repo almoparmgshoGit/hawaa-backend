@@ -34,3 +34,14 @@ export async function resolveCatalogService(db: Db, catalogServiceId: string, op
 
 /** A service's options customers see and can book: free-form ones, and the prices of its category's active variants. */
 export const liveOptions = (): Prisma.ServiceOptionWhereInput => ({ OR: [{ variantId: null }, { variant: { is: { active: true } } }] });
+
+/**
+ * An expert's services in the order the admins set in لوحة التحكم › الخدمات (category › تصنيفات › خدمات): by تصنيف
+ * order, then the service's place in the category's list; «خدمات عامة» (no تصنيف) come last, like in the dashboard.
+ * Older services without a catalog entry keep their creation order at the end of their group.
+ */
+export const SERVICE_ORDER: Prisma.ExpertServiceOrderByWithRelationInput[] = [
+  { type: { sortOrder: 'asc' } },
+  { catalogService: { sortOrder: 'asc' } },
+  { createdAt: 'asc' },
+];

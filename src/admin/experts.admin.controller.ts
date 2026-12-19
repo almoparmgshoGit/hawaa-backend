@@ -25,7 +25,7 @@ import { uploadOne } from '../files/files.controller.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PHOTO_REVIEW_SELECT, syncServicePhotos } from '../experts/service-photos.js';
-import { liveOptions, resolveCatalogService } from '../experts/service-types.js';
+import { liveOptions, resolveCatalogService, SERVICE_ORDER } from '../experts/service-types.js';
 import { touchesPrice, variantPricing, writeServiceOptions, type VariantPricing } from '../experts/service-pricing.js';
 import { grantNewExpertOffers } from '../experts/exemptions.js';
 import { riyadhToUtc, utcToRiyadh } from '../common/time.js';
@@ -219,7 +219,7 @@ export class AdminExpertsController {
         user: { select: { phone: true, firstName: true, lastName: true, walletBalance: true, status: true } },
         services: {
           where: { deletedAt: null },
-          orderBy: { createdAt: 'asc' },
+          orderBy: SERVICE_ORDER,
           select: {
             id: true,
             name: true,

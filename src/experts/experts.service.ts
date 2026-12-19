@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { PUBLIC_PHOTO, PUBLIC_PORTFOLIO } from './service-photos.js';
 import { notPaused } from './penalties.js';
-import { catalogVisible, liveOptions } from './service-types.js';
+import { catalogVisible, liveOptions, SERVICE_ORDER } from './service-types.js';
 
 const DAY_MS = 86_400_000;
 /** Longest range /available-days serves (the admin can allow booking up to 365 days ahead). */
@@ -112,7 +112,7 @@ export class ExpertsService {
         completedCount: true,
         services: {
           where: bookableService(category),
-          orderBy: { createdAt: 'asc' },
+          orderBy: SERVICE_ORDER,
           select: {
             id: true,
             categoryId: true,

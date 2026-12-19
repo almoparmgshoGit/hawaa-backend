@@ -8,7 +8,7 @@ import { FilesService } from '../files/files.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PHOTO_REVIEW_SELECT, syncServicePhotos } from './service-photos.js';
 import { variantPricing, touchesPrice, writeServiceOptions } from './service-pricing.js';
-import { liveOptions, resolveCatalogService } from './service-types.js';
+import { liveOptions, resolveCatalogService, SERVICE_ORDER } from './service-types.js';
 import { describeExemptions } from './exemptions.js';
 import { cityFields } from './expert-fields.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -133,7 +133,7 @@ export class ExpertSelfService {
 
   listServices(expertId: string) {
     return this.prisma.expertService
-      .findMany({ where: { expertId, deletedAt: null }, orderBy: { createdAt: 'asc' }, select: SERVICE_SELECT })
+      .findMany({ where: { expertId, deletedAt: null }, orderBy: SERVICE_ORDER, select: SERVICE_SELECT })
       .then((rows) => rows.map(flattenPhotos));
   }
 
